@@ -1,0 +1,229 @@
+/**
+ * Copyright 2026 Vyacheslav Lukianov (https://github.com/penemue)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.github.penemue.slackleanmcp
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+class ToolsTest {
+    private val history = TOOL_DEFS.single { it.name == "conversations_history" }
+
+    @Test
+    fun `registry contains every public tool exactly once`() {
+        val expected = setOf(
+            "auth_test",
+            "channels_list",
+            "channels_info",
+            "conversations_history",
+            "conversations_replies",
+            "search_messages",
+            "users_list",
+            "users_info",
+        )
+
+        assertEquals(expected, TOOL_DEFS.map { it.name }.toSet())
+        assertEquals(TOOL_DEFS.size, TOOL_DEFS.map { it.name }.distinct().size)
+    }
+
+    @Test
+    fun `exact history lookup uses an inclusive single-message request`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("message_ts", "1712345678.123456")
+            put("limit", 50)
+            put("detail", "full")
+        }
+
+        val params = history.toParams(args)
+
+        assertEquals("C012AB3CD", params["channel"])
+        assertEquals("1712345678.123456", params["latest"])
+        assertEquals("true", params["inclusive"])
+        assertEquals("1", params["limit"])
+        assertEquals(null, params["cursor"])
+    }
+
+    @Test
+    fun `ordinary history retains its limit and cursor`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("cursor", "next-page")
+        }
+
+        val params = history.toParams(args)
+
+        assertEquals("50", params["limit"])
+        assertEquals("next-page", params["cursor"])
+        assertEquals(null, params["latest"])
+        assertEquals(null, params["inclusive"])
+    }
+
+    @Test
+    fun `users info maps the exact user ID`() {
+        val tool = TOOL_DEFS.single { it.name == "users_info" }
+        val args = buildJsonObject { put("user_id", "U02ABCDEF") }
+
+        assertEquals(mapOf("user" to "U02ABCDEF"), tool.toParams(args))
+    }
+
+    @Test
+    fun `channels info maps the ID and requests the member count`() {
+        val tool = TOOL_DEFS.single { it.name == "channels_info" }
+        val args = buildJsonObject { put("channel_id", "C012AB3CD") }
+
+        assertEquals(
+            mapOf("channel" to "C012AB3CD", "include_num_members" to true),
+            tool.toParams(args),
+        )
+    }
+
+    @Test
+    fun `filtered list requests full Slack pages instead of the output limit`() {
+        val tool = TOOL_DEFS.single { it.name == "channels_list" }
+        val args = buildJsonObject {
+            put("filter", "general")
+            put("limit", 5)
+        }
+
+        assertEquals("999", tool.toParams(args)["limit"])
+    }
+
+    @Test
+    fun `unfiltered list keeps the requested limit`() {
+        val tool = TOOL_DEFS.single { it.name == "users_list" }
+        val args = buildJsonObject { put("limit", 50) }
+
+        assertEquals("50", tool.toParams(args)["limit"])
+    }
+
+    @Test
+    fun `unfiltered list clamps an oversized limit`() {
+        val tool = TOOL_DEFS.single { it.name == "channels_list" }
+        val args = buildJsonObject { put("limit", 2000) }
+
+        assertEquals("50", tool.toParams(args)["limit"])
+    }
+
+    @Test
+    fun `list schema caps limit at the maximum`() {
+        val schema = TOOL_DEFS.single { it.name == "channels_list" }.schema
+        val limit = schema.properties?.get("limit") as? JsonObject
+
+        assertEquals("integer", limit.str("type"))
+        assertEquals("50", limit.str("maximum"))
+    }
+
+    @Test
+    fun `bounded int falls back to the default and clamps to the range`() {
+        assertEquals(50, (null as JsonObject?).boundedInt("limit", 50, 50))
+        assertEquals(50, buildJsonObject { put("limit", 2000) }.boundedInt("limit", 50, 50))
+        assertEquals(1, buildJsonObject { put("limit", 0) }.boundedInt("limit", 50, 50))
+        assertEquals(20, buildJsonObject { put("limit", "soon") }.boundedInt("limit", 20, 50))
+    }
+
+    @Test
+    fun `cache covers only public and private channel types`() {
+        assertEquals(true, channelTypesCoveredByCache(null))
+        assertEquals(true, channelTypesCoveredByCache("public_channel,private_channel"))
+        assertEquals(true, channelTypesCoveredByCache(" private_channel , public_channel "))
+        assertEquals(true, channelTypesCoveredByCache("public_channel"))
+        assertEquals(false, channelTypesCoveredByCache("public_channel,private_channel,mpim,im"))
+        assertEquals(false, channelTypesCoveredByCache("mpim"))
+    }
+
+    @Test
+    fun `tool limits read caps from the environment`() {
+        val env = mapOf(LIST_LIMIT_ENV to "10", MESSAGE_LIMIT_ENV to "25", SEARCH_LIMIT_ENV to "5")
+        val limits = toolLimits(env::get)
+
+        assertEquals(10, limits.listLimit)
+        assertEquals(25, limits.messageLimit)
+        assertEquals(5, limits.searchCount)
+    }
+
+    @Test
+    fun `tool limits fall back to defaults and reject non-positive values`() {
+        val defaults = toolLimits { null }
+
+        assertEquals(DEFAULT_LIST_LIMIT, defaults.listLimit)
+        assertEquals(DEFAULT_MESSAGE_LIMIT, defaults.messageLimit)
+        assertEquals(DEFAULT_SEARCH_COUNT, defaults.searchCount)
+        assertEquals(DEFAULT_LIST_LIMIT, toolLimits(mapOf(LIST_LIMIT_ENV to "  ")::get).listLimit)
+
+        val error = assertFailsWith<IllegalArgumentException> { toolLimits(mapOf(LIST_LIMIT_ENV to "0")::get) }
+
+        assertEquals("$LIST_LIMIT_ENV must be a positive number", error.message)
+    }
+
+    @Test
+    fun `configured limits shape the schema and clamp arguments`() {
+        val tool = toolDefs(ToolLimits(listLimit = 10)).single { it.name == "channels_list" }
+        val limit = tool.schema.properties?.get("limit") as? JsonObject
+
+        assertEquals("10", limit.str("maximum"))
+        assertEquals("10", tool.toParams(buildJsonObject { put("limit", 500) })["limit"])
+        assertTrue(tool.description.contains("capped at 10"))
+    }
+
+    @Test
+    fun `live scan note explains the cached channel types`() {
+        assertEquals(null, liveScanNote(null))
+        assertEquals(null, liveScanNote("public_channel,private_channel"))
+        assertEquals(CHANNEL_TYPES_LIVE_SCAN_NOTE, liveScanNote("public_channel,private_channel,mpim,im"))
+    }
+
+    @Test
+    fun `filters argument is trimmed and deduplicated`() {
+        val args = buildJsonObject {
+            put("filters", buildJsonArray {
+                add(JsonPrimitive(" climb "))
+                add(JsonPrimitive("CLIMB"))
+                add(JsonPrimitive("   "))
+                add(JsonPrimitive("boulder"))
+            })
+        }
+
+        assertEquals(listOf("climb", "boulder"), args.filters())
+        assertEquals(emptyList(), buildJsonObject { put("filters", "climb") }.filters())
+    }
+
+    @Test
+    fun `filter keywords merge the single filter with the batch`() {
+        assertEquals(listOf("climb", "Boulder"), filterKeywords("climb", listOf("Boulder", "climb")))
+        assertEquals(listOf("climb"), filterKeywords("  climb ", emptyList()))
+        assertEquals(emptyList(), filterKeywords("  ", emptyList()))
+    }
+
+    @Test
+    fun `exact history lookup rejects cursor before the request`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("message_ts", "1712345678.123456")
+            put("cursor", "next-page")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { history.toParams(args) }
+
+        assertEquals("message_ts cannot be combined with cursor", error.message)
+    }
+}

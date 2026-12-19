@@ -1,0 +1,10 @@
+build/
+.gradle/
+.idea/
+.kotlin/
+.claude/
+.explyt/
+.tasks/
+.veai/
+*.iml
+.DS_Store
