@@ -1,5 +1,6 @@
 # ![Slack](slack.svg) 🔌 Slack Lean MCP
 
+[![Build](https://github.com/penemue/slack-lean-mcp/actions/workflows/build.yml/badge.svg)](https://github.com/penemue/slack-lean-mcp/actions/workflows/build.yml)
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](http://www.apache.org/licenses/LICENSE-2.0.html)
 [![Pure Kotlin](https://img.shields.io/badge/100%25-kotlin-orange.svg)](https://kotlinlang.org)
 
