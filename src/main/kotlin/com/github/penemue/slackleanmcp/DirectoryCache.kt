@@ -89,7 +89,8 @@ internal class DirectoryCache(
 
 /**
  * Builds the directory caches at once and then refreshes them on the interval, retrying sooner after a failure.
- * A failed refresh is logged and leaves the previous snapshot in place.
+ * A failed refresh is logged and leaves the previous snapshot in place. A tick without a cached Slack session
+ * is skipped and waits for the regular interval instead of the retry delay.
  */
 internal fun CoroutineScope.refreshDirectories(
     caches: List<DirectoryCache>,
@@ -104,6 +105,9 @@ internal fun CoroutineScope.refreshDirectories(
                 cache.refresh()
             } catch (failure: CancellationException) {
                 throw failure
+            } catch (_: SlackCredentialsUnavailable) {
+                log("directory cache refresh skipped: no cached Slack session")
+                break
             } catch (failure: Exception) {
                 failed = true
                 log("directory cache refresh failed: ${failure.message ?: failure}")

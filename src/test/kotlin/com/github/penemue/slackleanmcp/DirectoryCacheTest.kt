@@ -15,17 +15,23 @@
  */
 package com.github.penemue.slackleanmcp
 
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -172,5 +178,48 @@ class DirectoryCacheTest {
         )
 
         assertEquals("No channels matched the filters.", result)
+    }
+
+    @Test
+    fun `background refresh skips ticks without a cached session and never starts sign-in`() {
+        var signIns = 0
+        val provider = object : SlackCredentialsProvider {
+            override fun get(): SlackCredentials {
+                signIns++
+                error("sign-in must not start")
+            }
+
+            override fun cached(): SlackCredentials? = null
+
+            override fun invalidate() = Unit
+        }
+        val slack = SlackClient(provider, "workspace.slack.com")
+        val attempts = CountDownLatch(2)
+        val logs = ConcurrentLinkedQueue<String>()
+        val cache = DirectoryCache(
+            itemsKey = "channels",
+            fetchPage = {
+                attempts.countDown()
+                slack.callCached("conversations.list")
+                page(emptyList())
+            },
+            format = { it.str("name") ?: "" },
+        )
+
+        runBlocking {
+            val job = refreshDirectories(
+                caches = listOf(cache),
+                log = { logs.add(it) },
+                refreshInterval = 20.milliseconds,
+                retryDelay = 1.hours,
+            )
+            // A retry delay of one hour would never reach the second attempt, so this proves the regular interval is used.
+            assertTrue(attempts.await(5, TimeUnit.SECONDS), "skipped ticks must wait for the regular interval")
+            job.cancelAndJoin()
+        }
+
+        assertEquals(0, signIns)
+        assertTrue(logs.isNotEmpty())
+        assertTrue(logs.all { it.contains("skipped") })
     }
 }

@@ -43,6 +43,11 @@ import kotlin.time.Duration.Companion.seconds
 internal open class SlackException(message: String) : Exception(message)
 private class SlackAuthenticationException(message: String) : SlackException(message)
 
+/**
+ * Raised by background calls when no session is cached, so the caller skips the tick instead of opening a sign-in window.
+ */
+internal class SlackCredentialsUnavailable(message: String) : IllegalStateException(message)
+
 private const val MAX_RATE_LIMIT_RETRIES = 3
 
 /**
@@ -135,6 +140,21 @@ internal class SlackClient(
         } catch (_: SlackAuthenticationException) {
             credentialsProvider.invalidate()
             callOnce(method, params, credentialsProvider.get())
+        }
+    }
+
+    /**
+     * Calls Slack only with credentials already in memory, so background work never opens a sign-in window.
+     * Throws [SlackCredentialsUnavailable] when no session is cached.
+     */
+    suspend fun callCached(method: String, params: Map<String, Any?> = emptyMap()): String = withContext(Dispatchers.IO) {
+        val credentials = credentialsProvider.cached()
+            ?: throw SlackCredentialsUnavailable("Slack $method skipped: no cached session")
+        try {
+            callOnce(method, params, credentials)
+        } catch (failure: SlackAuthenticationException) {
+            credentialsProvider.invalidate()
+            throw failure
         }
     }
 

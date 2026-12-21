@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SlackCredentialsProviderTest {
@@ -65,6 +66,44 @@ class SlackCredentialsProviderTest {
     }
 
     @Test
+    fun `cached returns null without starting a sign-in`() {
+        var signIns = 0
+        val provider = ChromeSlackCredentialsProvider("workspace.slack.com") {
+            signIns++
+            SlackCredentials("xoxc-test", "d=test")
+        }
+        provider.use {
+            assertNull(provider.cached())
+            assertEquals(0, signIns)
+        }
+    }
+
+    @Test
+    fun `cached returns the session loaded by get`() {
+        val expected = SlackCredentials("xoxc-test", "d=test")
+        val provider = ChromeSlackCredentialsProvider("workspace.slack.com") { expected }
+        provider.use {
+            assertEquals(expected, provider.get())
+            assertEquals(expected, provider.cached())
+        }
+    }
+
+    @Test
+    fun `cached returns null again after invalidate`() {
+        var signIns = 0
+        val provider = ChromeSlackCredentialsProvider("workspace.slack.com") {
+            signIns++
+            SlackCredentials("xoxc-test", "d=test")
+        }
+        provider.use {
+            provider.get()
+            provider.invalidate()
+            assertNull(provider.cached())
+            assertEquals(1, signIns)
+        }
+    }
+
+    @Test
     fun `concurrent get calls wait for the automatic provider in parallel`() {
         val expected = SlackCredentials("xoxc-test", "d=test")
         val entered = CountDownLatch(2)
@@ -75,6 +114,8 @@ class SlackCredentialsProviderTest {
                 release.await(5, TimeUnit.SECONDS)
                 return expected
             }
+
+            override fun cached(): SlackCredentials? = null
 
             override fun invalidate() = Unit
         }
@@ -96,6 +137,8 @@ class SlackCredentialsProviderTest {
         val failing = object : SlackCredentialsProvider {
             override fun get(): SlackCredentials = error("chrome sign-in failed")
 
+            override fun cached(): SlackCredentials? = null
+
             override fun invalidate() = Unit
         }
         val provider = EnvFallbackSlackCredentialsProvider(
@@ -110,6 +153,8 @@ class SlackCredentialsProviderTest {
         val failing = object : SlackCredentialsProvider {
             override fun get(): SlackCredentials = error("chrome sign-in failed")
 
+            override fun cached(): SlackCredentials? = null
+
             override fun invalidate() = Unit
         }
         assertFailsWith<IllegalStateException> {
@@ -122,6 +167,8 @@ class SlackCredentialsProviderTest {
         val failing = object : SlackCredentialsProvider {
             override fun get(): SlackCredentials = error("chrome sign-in failed")
 
+            override fun cached(): SlackCredentials? = null
+
             override fun invalidate() = Unit
         }
         val provider = EnvFallbackSlackCredentialsProvider(
@@ -131,5 +178,27 @@ class SlackCredentialsProviderTest {
         assertEquals(SlackCredentials("xoxc-env", "d=env"), provider.get())
         provider.invalidate()
         assertFailsWith<IllegalStateException> { provider.get() }
+    }
+
+    @Test
+    fun `environment fallback cached never calls the automatic sign-in`() {
+        var automaticCalls = 0
+        val automatic = object : SlackCredentialsProvider {
+            override fun get(): SlackCredentials {
+                automaticCalls++
+                error("sign-in must not start")
+            }
+
+            override fun cached(): SlackCredentials? = null
+
+            override fun invalidate() = Unit
+        }
+        val withEnv = EnvFallbackSlackCredentialsProvider(
+            automatic,
+            mapOf("SLACK_XOXC_TOKEN" to "xoxc-env", "SLACK_COOKIE" to "d=env"),
+        )
+        assertEquals(SlackCredentials("xoxc-env", "d=env"), withEnv.cached())
+        assertNull(EnvFallbackSlackCredentialsProvider(automatic, emptyMap()).cached())
+        assertEquals(0, automaticCalls)
     }
 }

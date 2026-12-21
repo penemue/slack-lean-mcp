@@ -24,6 +24,11 @@ internal data class SlackCredentials(val xoxc: String, val cookie: String)
 
 internal interface SlackCredentialsProvider : AutoCloseable {
     fun get(): SlackCredentials
+
+    /**
+     * Returns credentials already available without starting a sign-in, or null when none are available.
+     */
+    fun cached(): SlackCredentials?
     fun warmUp() = Unit
     fun invalidate()
     override fun close() = Unit
@@ -64,6 +69,19 @@ internal class EnvFallbackSlackCredentialsProvider(
             fallback = null
         }
         automatic.invalidate()
+    }
+
+    override fun cached(): SlackCredentials? {
+        automatic.cached()?.let { return it }
+        val credentials = fromEnvironment() ?: return null
+        return synchronized(lock) {
+            if (credentials == rejectedFallback) {
+                null
+            } else {
+                fallback = credentials
+                credentials
+            }
+        }
     }
 
     override fun warmUp() = automatic.warmUp()
@@ -110,6 +128,14 @@ internal class ChromeSlackCredentialsProvider(
             }
         } catch (_: java.util.concurrent.TimeoutException) {
             throw SlackSignInRequired("Slack sign-in is still in progress in the opened Chrome window; repeat the request shortly.")
+        }
+    }
+
+    override fun cached(): SlackCredentials? {
+        synchronized(lock) { credentials?.let { return it } }
+        val finished = synchronized(lifecycle) { signInFuture }?.takeIf { it.isDone && !it.isCancelled }?.get()
+        return finished?.getOrNull()?.also { loaded ->
+            synchronized(lock) { credentials = loaded }
         }
     }
 

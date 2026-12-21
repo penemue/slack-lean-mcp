@@ -17,8 +17,10 @@ package com.github.penemue.slackleanmcp
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.seconds
@@ -48,5 +50,24 @@ class SlackClientTest {
     fun `clamps the delay to a sensible range`() {
         assertEquals(1.seconds, rateLimitDelayDuration("0", buildJsonObject { }))
         assertEquals(60.seconds, rateLimitDelayDuration("3600", buildJsonObject { }))
+    }
+
+    @Test
+    fun `callCached without a cached session fails without starting sign-in`() = runBlocking {
+        var signIns = 0
+        val provider = object : SlackCredentialsProvider {
+            override fun get(): SlackCredentials {
+                signIns++
+                error("sign-in must not start")
+            }
+
+            override fun cached(): SlackCredentials? = null
+
+            override fun invalidate() = Unit
+        }
+        val slack = SlackClient(provider, "workspace.slack.com")
+
+        assertFailsWith<SlackCredentialsUnavailable> { slack.callCached("auth.test") }
+        assertEquals(0, signIns)
     }
 }
