@@ -23,12 +23,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.asSink
 import kotlinx.io.asSource
@@ -37,9 +32,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.PrintStream
 import java.net.URI
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 
 internal const val SERVER_NAME = "slack-lean-mcp"
 
@@ -192,13 +185,8 @@ fun main() {
                 log = ::log,
                 refreshInterval = refreshInterval,
             )
-            val keepAlive = keepSlackSessionAlive(
-                ping = { slack.callCached("auth.test") },
-                log = ::log,
-            )
             completed.join()
             directories.cancel()
-            keepAlive.cancel()
         }
     }
 }
@@ -206,30 +194,6 @@ fun main() {
 private suspend fun fetchDirectoryPage(slack: SlackClient, method: String, params: Map<String, Any?>): JsonObject =
     Json.parseToJsonElement(slack.callCached(method, params)) as JsonObject
 
-internal val KEEP_ALIVE_INTERVAL = 1.minutes
-
-/**
- * Pings Slack on a fixed interval so the cached session stays exercised, without ever opening a sign-in window.
- * A tick without cached credentials is skipped; any other failure is logged and the loop keeps running.
- */
-internal fun CoroutineScope.keepSlackSessionAlive(
-    ping: suspend () -> Unit,
-    log: (String) -> Unit,
-    interval: Duration = KEEP_ALIVE_INTERVAL,
-): Job = launch(Dispatchers.IO) {
-    while (isActive) {
-        delay(interval)
-        try {
-            ping()
-        } catch (failure: CancellationException) {
-            throw failure
-        } catch (_: SlackCredentialsUnavailable) {
-            log("keep-alive skipped: no cached Slack session")
-        } catch (failure: Exception) {
-            log("keep-alive failed: ${failure.message ?: failure}")
-        }
-    }
-}
 
 private fun channelPageParams(cursor: String?): Map<String, Any?> = mapOf(
     "types" to DEFAULT_CHANNEL_TYPES,
