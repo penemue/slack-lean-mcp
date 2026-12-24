@@ -4,7 +4,7 @@
 [![Apache License 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](http://www.apache.org/licenses/LICENSE-2.0.html)
 [![Pure Kotlin](https://img.shields.io/badge/100%25-kotlin-orange.svg)](https://kotlinlang.org)
 
-Read-only [Slack](https://slack.com) MCP server designed to conserve model context. It returns compact results by default, supports filtering and pagination, and exposes raw Slack JSON only on demand.
+Read-only [Slack](https://slack.com) MCP server designed to conserve model context. It returns compact results by default, supports filtering and pagination, and exposes raw Slack JSON only on demand. No Slack app or bot is required: the server works through the signed-in user's browser session.
 
 > This project is not affiliated with or endorsed by Slack Technologies, LLC.
 
