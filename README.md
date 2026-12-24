@@ -132,6 +132,7 @@ One line per message with the timestamp, author, UTC time and text, then the mar
 ```
 1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready [thumbsup×3] [thread: 2 replies]
 1712345700.222400  U09XYZ123  2024-04-05T19:35:00Z  Build is green [edited] [bot]
+Authors: U02ABCDEF = @john.doe (John Doe); U09XYZ123 = @jane.roe (Jane Roe)
 ```
 
 | Argument | Type | Required | Default | Description |
@@ -146,9 +147,11 @@ One line per message with the timestamp, author, UTC time and text, then the mar
 
 `message_ts` fails instead of returning a nearby older message and prints `Message 1712345678.123456 was not found in channel C012AB3CD.` in both detail modes. `oldest` and/or `latest` read an inclusive time range that combines with `limit` and `cursor` but not with `message_ts`; otherwise `limit` caps the page and more come with `More messages available; pass cursor=…`.
 
+An `Authors:` line after the messages maps every author ID on the page to its label from the cached user directory as `@username (Real Name)`, in first-appearance order and once per author. IDs the cache does not know, and authors printed by name such as bots, stay out of the legend; with an empty cache the line is absent.
+
 ### conversations_replies
 
-The root is marked `ROOT` and replies are indented; each line keeps its own timestamp, author, UTC time and text. A message that is itself a thread root is read by its channel ID and `ts`.
+The root is marked `ROOT` and replies are indented; each line keeps its own timestamp, author, UTC time and text. A message that is itself a thread root is read by its channel ID and `ts`. An `Authors:` line follows the thread under the same rules as in [`conversations_history`](#conversations_history).
 
 ```
 ROOT  1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready
@@ -171,10 +174,11 @@ The output starts with the total and the paging position, then a page summary, t
 Total: 12; page 1 of 3
 Summary: 5 on this page; channels C012AB3CD (3), C034CD5EF (2); dates 2024-04-01..2024-04-05
 C012AB3CD  #general  1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready
+Authors: U02ABCDEF = @john.doe (John Doe)
 More results available; pass page=2
 ```
 
-A match line holds the channel ID and name, timestamp, author, UTC time and text, truncated at 400 characters. Permalinks are not printed: `https://<workspace-host>/archives/<channel ID>/p<ts without the dot>`, for example `https://<workspace-host>/archives/C012AB3CD/p1712345678123456`, with `<workspace-host>` from the `url` field of `auth_test`. Read a match in full with `conversations_history` and `message_ts`, or `conversations_replies` and the root `ts`.
+A match line holds the channel ID and name, timestamp, author, UTC time and text, truncated at 400 characters. Permalinks are not printed: `https://<workspace-host>/archives/<channel ID>/p<ts without the dot>`, for example `https://<workspace-host>/archives/C012AB3CD/p1712345678123456`, with `<workspace-host>` from the `url` field of `auth_test`. Read a match in full with `conversations_history` and `message_ts`, or `conversations_replies` and the root `ts`. An `Authors:` line follows the matches and precedes the next-page hint.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|

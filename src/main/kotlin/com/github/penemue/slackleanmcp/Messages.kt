@@ -57,12 +57,13 @@ internal fun messageDetail(value: String?): MessageDetail = when (value?.trim()?
 
 /**
  * Formats channel messages as single lines with timestamps, authors, text, and compact markers.
+ * An author legend follows the lines when at least one author ID resolves through [userLabel].
  */
-internal fun renderConversationHistory(page: JsonObject): String {
+internal fun renderConversationHistory(page: JsonObject, userLabel: (String) -> String? = { null }): String {
     val messages = page.objects("messages")
     val body = messages.joinToString("\n") { formatMessage(it, includeThread = true) }
         .ifEmpty { "No messages found." }
-    return withPagination(body, page)
+    return withPagination(withAuthorLegend(body, messages, userLabel), page)
 }
 
 /**
@@ -74,26 +75,33 @@ internal fun renderExactHistoryMessage(
     raw: String,
     channelId: String,
     messageTs: String,
+    userLabel: (String) -> String? = { null },
 ): String {
     val page = Json.parseToJsonElement(raw) as JsonObject
     val messages = page.objects("messages")
     if (messages.size != 1 || messages.single().string("ts") != messageTs) {
         return "Message $messageTs was not found in channel $channelId."
     }
-    return if (detail == MessageDetail.FULL) raw else renderConversationHistory(page)
+    return if (detail == MessageDetail.FULL) raw else renderConversationHistory(page, userLabel)
 }
 
 /**
  * Marks the message with the requested root timestamp as ROOT and renders the other messages as replies.
- * Falls back to the first message when the root timestamp is absent.
+ * Falls back to the first message when the root timestamp is absent. An author legend follows the lines
+ * when at least one author ID resolves through [userLabel].
  */
-internal fun renderConversationReplies(page: JsonObject, rootTs: String? = null): String {
+internal fun renderConversationReplies(
+    page: JsonObject,
+    rootTs: String? = null,
+    userLabel: (String) -> String? = { null },
+): String {
     val messages = page.objects("messages")
     if (messages.isEmpty()) return withPagination("No messages found.", page)
 
     val root = rootTs ?: messages.first().string("ts")
     var rootRendered = false
     val lines = mutableListOf<String>()
+    val rendered = mutableListOf<JsonObject>()
     messages.forEach { message ->
         val isRoot = message.string("ts") == root
         if (isRoot) {
@@ -102,15 +110,17 @@ internal fun renderConversationReplies(page: JsonObject, rootTs: String? = null)
         }
         val prefix = if (isRoot) "ROOT  " else "  ↳   "
         lines += formatMessage(message, prefix = prefix)
+        rendered += message
     }
-    return withPagination(lines.joinToString("\n"), page)
+    return withPagination(withAuthorLegend(lines.joinToString("\n"), rendered, userLabel), page)
 }
 
 /**
  * Formats search matches with channel IDs, names, and the search paging position. Permalinks are not printed;
  * they are built from the channel ID, the message ts, and the workspace host (see the search tool description).
+ * An author legend follows the matches when at least one author ID resolves through [userLabel].
  */
-internal fun renderMessageSearch(page: JsonObject): String {
+internal fun renderMessageSearch(page: JsonObject, userLabel: (String) -> String? = { null }): String {
     val result = page["messages"] as? JsonObject
     val matches = result?.objects("matches").orEmpty()
     val paging = result?.get("paging") as? JsonObject
@@ -131,6 +141,7 @@ internal fun renderMessageSearch(page: JsonObject): String {
                 append(formatMessage(match, textLimit = MAX_SEARCH_MATCH_TEXT))
             }
         }
+        authorLegend(matches, userLabel)?.let { lines += it }
     }
     if (pageNumber < pages) lines += "More results available; pass page=${pageNumber + 1}"
     return lines.joinToString("\n")
@@ -173,6 +184,21 @@ private fun withPagination(body: String, page: JsonObject): String {
         page.boolean("has_more") -> "$body\nMore messages available, but Slack returned no cursor."
         else -> body
     }
+}
+
+private fun withAuthorLegend(body: String, messages: List<JsonObject>, userLabel: (String) -> String?): String =
+    authorLegend(messages, userLabel)?.let { "$body\n$it" } ?: body
+
+/**
+ * Builds one legend line that maps the author IDs of the rendered messages to their directory labels,
+ * in first-appearance order. Returns null when no ID resolves through [userLabel].
+ */
+internal fun authorLegend(messages: List<JsonObject>, userLabel: (String) -> String?): String? {
+    val entries = messages
+        .mapNotNull { message -> message.string("user")?.takeIf { it.isNotBlank() } }
+        .distinct()
+        .mapNotNull { id -> userLabel(id)?.let { label -> "$id = $label" } }
+    return if (entries.isEmpty()) null else "Authors: " + entries.joinToString("; ")
 }
 
 private fun formatMessage(

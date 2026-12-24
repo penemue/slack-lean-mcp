@@ -441,6 +441,95 @@ class MessagesTest {
         assertEquals("detail must be 'compact' or 'full'", error.message)
     }
 
+    @Test
+    fun `history lists resolved authors once in first-appearance order`() {
+        val page = history(
+            message(ts = "1.000000", text = "One", user = "U09XYZ123"),
+            message(ts = "2.000000", text = "Two"),
+            message(ts = "3.000000", text = "Three", user = "U09XYZ123"),
+        )
+
+        val result = renderConversationHistory(page) { id ->
+            when (id) {
+                "U09XYZ123" -> "@jane (Jane Roe)"
+                "U02ABCDEF" -> "@john.doe (John Doe)"
+                else -> null
+            }
+        }
+
+        assertEquals(
+            "Authors: U09XYZ123 = @jane (Jane Roe); U02ABCDEF = @john.doe (John Doe)",
+            result.lines().last(),
+        )
+        assertEquals(1, result.lines().count { it.startsWith("Authors: ") })
+    }
+
+    @Test
+    fun `history omits the legend when no author resolves`() {
+        val page = history(message(text = "Hello"))
+
+        assertEquals(
+            "0.000000  U02ABCDEF  1970-01-01T00:00:00Z  Hello",
+            renderConversationHistory(page) { null },
+        )
+    }
+
+    @Test
+    fun `history keeps the pagination line after the legend`() {
+        val page = buildJsonObject {
+            put("messages", buildJsonArray { add(message(text = "Hello")) })
+            put("has_more", true)
+            put("response_metadata", buildJsonObject { put("next_cursor", "cursor-2") })
+        }
+
+        val result = renderConversationHistory(page) { "@john.doe (John Doe)" }
+
+        assertEquals("More messages available; pass cursor=cursor-2", result.lines().last())
+        assertEquals("Authors: U02ABCDEF = @john.doe (John Doe)", result.lines()[result.lines().size - 2])
+    }
+
+    @Test
+    fun `history keeps bot authors out of the legend`() {
+        val bot = message(text = "Build is green", user = null) {
+            put("username", "Buildbot")
+            put("subtype", "bot_message")
+        }
+        val page = history(bot, message(ts = "2.000000", text = "Hello"))
+
+        val result = renderConversationHistory(page) { id ->
+            if (id == "U02ABCDEF") "@john.doe (John Doe)" else null
+        }
+
+        assertEquals("Authors: U02ABCDEF = @john.doe (John Doe)", result.lines().last())
+    }
+
+    @Test
+    fun `replies print the legend after the thread`() {
+        val page = history(
+            message(ts = "1.000000", text = "Root"),
+            message(ts = "2.000000", text = "Reply", user = "U09XYZ123"),
+        )
+
+        val result = renderConversationReplies(page) { id -> if (id == "U09XYZ123") "@jane" else null }
+
+        assertEquals("Authors: U09XYZ123 = @jane", result.lines().last())
+    }
+
+    @Test
+    fun `search prints the legend before the next page hint`() {
+        val page = searchPage(
+            total = 20,
+            pageNumber = 1,
+            pages = 2,
+            matches = listOf(searchMatch(text = "Hello")),
+        )
+
+        val result = renderMessageSearch(page) { "@john.doe (John Doe)" }
+
+        assertEquals("More results available; pass page=2", result.lines().last())
+        assertEquals("Authors: U02ABCDEF = @john.doe (John Doe)", result.lines()[result.lines().size - 2])
+    }
+
     private fun message(
         ts: String = "0.000000",
         text: String? = null,

@@ -140,6 +140,7 @@ fun main() {
                     "conversations_history", "conversations_replies", "search_messages" -> {
                         val detail = messageDetail(request.arguments.str("detail"))
                         val messageTs = request.arguments.str("message_ts")?.trim()?.takeIf { it.isNotEmpty() }
+                        val userLabel: (String) -> String? = { id -> usersCache.entry(id) }
                         val raw = slack.call(tool.method, params)
                         if (tool.name == "conversations_history" && messageTs != null) {
                             renderExactHistoryMessage(
@@ -147,14 +148,18 @@ fun main() {
                                 raw = raw,
                                 channelId = request.arguments.str("channel_id").orEmpty(),
                                 messageTs = messageTs,
+                                userLabel = userLabel,
                             )
                         } else {
                             renderMessageResponse(detail, raw) { page ->
                                 when (tool.name) {
-                                    "conversations_history" -> renderConversationHistory(page)
-                                    "conversations_replies" ->
-                                        renderConversationReplies(page, request.arguments.str("ts")?.trim())
-                                    else -> renderMessageSearch(page)
+                                    "conversations_history" -> renderConversationHistory(page, userLabel)
+                                    "conversations_replies" -> renderConversationReplies(
+                                        page,
+                                        request.arguments.str("ts")?.trim(),
+                                        userLabel,
+                                    )
+                                    else -> renderMessageSearch(page, userLabel)
                                 }
                             }
                         }

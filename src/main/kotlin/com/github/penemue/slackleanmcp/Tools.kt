@@ -76,6 +76,8 @@ private val CONVERSATIONS_HISTORY_DESCRIPTION = """
     A time range combines with limit and cursor and cannot be combined with message_ts.
     Without message_ts or a time range, limit caps the page and cursor continues from the next_cursor printed by the previous call.
     Messages preserve ts, author, UTC time, text, thread/reaction/file markers; long text is truncated.
+    An Authors line after the messages maps every author ID on the page to its name from the cached user directory;
+    author IDs the cache does not know stay in the lines only and are omitted from the legend.
     Use detail=full for the unmodified Slack JSON, including unsupported blocks and attachments.
 """.trimIndent()
 
@@ -83,6 +85,7 @@ private val CONVERSATIONS_REPLIES_DESCRIPTION = """
     Read a thread (conversations.replies) using the channel ID and root message timestamp ts.
     To load a message that is itself a thread root, pass its channel ID and ts.
     The root is marked ROOT and replies are indented; each compact line preserves its own ts, author, UTC time, and text.
+    An Authors line after the replies maps the author IDs on the page to names from the cached user directory.
     limit caps the page; cursor continues from the next_cursor printed by the previous call.
     Use detail=full for the unmodified Slack JSON and unsupported structured content.
 """.trimIndent()
@@ -96,6 +99,7 @@ private val SEARCH_MESSAGES_DESCRIPTION = """
     For a channel message, pass the returned channel ID and ts to conversations_history as message_ts.
     For a thread, pass its channel ID and root ts to conversations_replies.
     count controls page size; page selects a result page, and the output reports total and paging position.
+    An Authors line after the matches, before the next-page hint, maps the author IDs on the page to names from the cached user directory.
     Use detail=full for the unmodified Slack JSON.
 """.trimIndent()
 
