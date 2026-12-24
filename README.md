@@ -83,7 +83,7 @@ The `SLACK_XOXC_TOKEN` and `SLACK_COOKIE` pair is a fallback, used when automati
 | `auth_test` | — | `auth.test` |
 | `channels_list` | `channel_types`, `limit`, `filter`, `filters` | `conversations.list` |
 | `channels_info` | `channel_id` | `conversations.info` |
-| `conversations_history` | `channel_id`, `limit`, `cursor`, `message_ts`, `detail` | `conversations.history` |
+| `conversations_history` | `channel_id`, `limit`, `cursor`, `message_ts`, `oldest`, `latest`, `detail` | `conversations.history` |
 | `conversations_replies` | `channel_id`, `ts`, `limit`, `cursor`, `detail` | `conversations.replies` |
 | `search_messages` | `query`, `count`, `page`, `detail` | `search.messages` |
 | `users_list` | `limit`, `filter`, `filters` | `users.list` |
@@ -105,6 +105,6 @@ Slack's per-method rate limits are tracked per server process: after `rate limit
 
 `conversations_history`, `conversations_replies`, and `search_messages` default to `detail=compact`. History and replies return one line per message: `1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready [thread: 2 replies] [👍×3]`; replies add `ROOT` and indentation to preserve thread structure. Text extracted from blocks or attachments is used when the primary text is empty, long text is truncated at 2000 characters (search matches at 400 characters; the full text is available through `conversations_history` with `message_ts`), and non-text content is marked for retrieval with `detail=full`. `detail=full` returns the unmodified Slack response.
 
-History and replies accept an optional `cursor` and print the next cursor when more messages are available. Search results include the channel ID and name, timestamp, author, and text, preceded by total and page counts and a one-line summary of channels and dates; `page` selects a later result page.
+History and replies accept an optional `cursor` and print the next cursor when more messages are available. `conversations_history` also accepts `oldest` and/or `latest` as Unix timestamps such as `1712345678.123456` to read a time range; both bounds are inclusive, the range combines with `limit` and `cursor`, and it cannot be combined with `message_ts`. Search results include the channel ID and name, timestamp, author, and text, preceded by total and page counts and a one-line summary of channels and dates; `page` selects a later result page.
 
 `message_ts` on history selects one exact channel message and cannot be combined with `cursor`; if the returned timestamp differs or no message is found, the tool reports that the requested message was not found in both detail modes.

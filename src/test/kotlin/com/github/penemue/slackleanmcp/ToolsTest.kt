@@ -226,4 +226,62 @@ class ToolsTest {
 
         assertEquals("message_ts cannot be combined with cursor", error.message)
     }
+
+    @Test
+    fun `time range history forwards inclusive bounds`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("oldest", "1712345678.123456")
+            put("latest", "1712349999.000000")
+            put("limit", 20)
+        }
+
+        val params = history.toParams(args)
+
+        assertEquals("1712345678.123456", params["oldest"])
+        assertEquals("1712349999.000000", params["latest"])
+        assertEquals("true", params["inclusive"])
+        assertEquals("20", params["limit"])
+    }
+
+    @Test
+    fun `time range history trims the bounds and keeps the cursor`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("oldest", " 1712345678 ")
+            put("cursor", "next-page")
+        }
+
+        val params = history.toParams(args)
+
+        assertEquals("1712345678", params["oldest"])
+        assertEquals(null, params["latest"])
+        assertEquals("true", params["inclusive"])
+        assertEquals("next-page", params["cursor"])
+    }
+
+    @Test
+    fun `exact history lookup rejects a time range before the request`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("message_ts", "1712345678.123456")
+            put("oldest", "1712345678.000000")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { history.toParams(args) }
+
+        assertEquals("message_ts cannot be combined with oldest or latest", error.message)
+    }
+
+    @Test
+    fun `history rejects a timestamp Slack could not parse`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("oldest", "yesterday")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { history.toParams(args) }
+
+        assertEquals("oldest must be a Unix timestamp like 1712345678.123456", error.message)
+    }
 }

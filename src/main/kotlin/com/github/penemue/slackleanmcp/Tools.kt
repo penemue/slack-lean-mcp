@@ -69,7 +69,10 @@ private val CONVERSATIONS_HISTORY_DESCRIPTION = """
     Read channel or DM history (conversations.history), one compact line per message by default.
     To load one exact message, pass its channel ID as channel_id and its Slack timestamp as message_ts.
     An exact lookup fails rather than returning a nearby older message; message_ts cannot be combined with cursor.
-    Without message_ts, limit caps the page and cursor continues from the next_cursor printed by the previous call.
+    To read a time range, pass oldest and/or latest as Unix timestamps such as 1712345678.123456; both bounds are
+    inclusive, so oldest alone reads messages at or after that ts and latest alone reads those at or before it.
+    A time range combines with limit and cursor and cannot be combined with message_ts.
+    Without message_ts or a time range, limit caps the page and cursor continues from the next_cursor printed by the previous call.
     Messages preserve ts, author, UTC time, text, thread/reaction/file markers; long text is truncated.
     Use detail=full for the unmodified Slack JSON, including unsupported blocks and attachments.
 """.trimIndent()
@@ -160,24 +163,32 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
         name = "conversations_history",
         description = CONVERSATIONS_HISTORY_DESCRIPTION,
         method = "conversations.history",
-            schema = schema(
+        schema = schema(
             "channel_id" to stringProperty(),
-"limit" to integerProperty(DEFAULT_MESSAGE_LIMIT, limits.messageLimit),
+            "limit" to integerProperty(DEFAULT_MESSAGE_LIMIT, limits.messageLimit),
             "cursor" to stringProperty(),
             "message_ts" to stringProperty(),
+            "oldest" to stringProperty(),
+            "latest" to stringProperty(),
             "detail" to detailProperty(),
             required = listOf("channel_id"),
         ),
     ) { args ->
-        val messageTs = args.str("message_ts")?.trim()?.takeIf { it.isNotEmpty() }
+        val messageTs = timestampArg(args, "message_ts")
+        val oldest = timestampArg(args, "oldest")
+        val latest = timestampArg(args, "latest")
         val cursor = args.str("cursor")?.trim()?.takeIf { it.isNotEmpty() }
         require(messageTs == null || cursor == null) { "message_ts cannot be combined with cursor" }
+        require(messageTs == null || (oldest == null && latest == null)) {
+            "message_ts cannot be combined with oldest or latest"
+        }
         mapOf(
             "channel" to args.str("channel_id"),
             "limit" to (if (messageTs != null) "1" else args.boundedInt("limit", DEFAULT_MESSAGE_LIMIT, limits.messageLimit).toString()),
             "cursor" to cursor,
-            "latest" to messageTs,
-            "inclusive" to if (messageTs != null) "true" else null,
+            "oldest" to oldest,
+            "latest" to (messageTs ?: latest),
+            "inclusive" to if (messageTs != null || oldest != null || latest != null) "true" else null,
         )
     },
     ToolDef(
@@ -301,6 +312,17 @@ private fun envLimit(env: (String) -> String?, name: String, default: Int): Int 
  */
 internal fun JsonObject?.boundedInt(key: String, default: Int, maximum: Int): Int =
     (str(key)?.toIntOrNull() ?: default).coerceIn(1, maximum)
+
+private val TIMESTAMP_PATTERN = Regex("""\d+(\.\d+)?""")
+
+/**
+ * Reads an optional Slack timestamp argument, rejecting values Slack would refuse.
+ */
+private fun timestampArg(args: JsonObject?, key: String): String? {
+    val value = args.str(key)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    require(TIMESTAMP_PATTERN.matches(value)) { "$key must be a Unix timestamp like 1712345678.123456" }
+    return value
+}
 
 /**
  * Tells whether the cached channel list (public and private channels) can serve the requested channel types.
