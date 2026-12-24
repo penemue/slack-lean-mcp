@@ -86,6 +86,8 @@ private val CONVERSATIONS_REPLIES_DESCRIPTION = """
     To load a message that is itself a thread root, pass its channel ID and ts.
     The root is marked ROOT and replies are indented; each compact line preserves its own ts, author, UTC time, and text.
     An Authors line after the replies maps the author IDs on the page to names from the cached user directory.
+    To read part of a long thread, pass oldest and/or latest as Unix timestamps such as 1712345678.123456;
+    both bounds are inclusive, and the range works together with limit and cursor.
     limit caps the page; cursor continues from the next_cursor printed by the previous call.
     Use detail=full for the unmodified Slack JSON and unsupported structured content.
 """.trimIndent()
@@ -206,17 +208,24 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
         schema = schema(
             "channel_id" to stringProperty(),
             "ts" to stringProperty(),
-"limit" to integerProperty(DEFAULT_MESSAGE_LIMIT, limits.messageLimit),
+            "limit" to integerProperty(DEFAULT_MESSAGE_LIMIT, limits.messageLimit),
             "cursor" to stringProperty(),
+            "oldest" to stringProperty(),
+            "latest" to stringProperty(),
             "detail" to detailProperty(),
             required = listOf("channel_id", "ts"),
         ),
     ) { args ->
+        val oldest = timestampArg(args, "oldest")
+        val latest = timestampArg(args, "latest")
         mapOf(
             "channel" to args.str("channel_id"),
             "ts" to args.str("ts"),
             "limit" to args.boundedInt("limit", DEFAULT_MESSAGE_LIMIT, limits.messageLimit).toString(),
             "cursor" to args.str("cursor"),
+            "oldest" to oldest,
+            "latest" to latest,
+            "inclusive" to if (oldest != null || latest != null) "true" else null,
         )
     },
     ToolDef(

@@ -164,7 +164,11 @@ ROOT  1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready
 | `ts` | string | yes | — | Timestamp of the thread root |
 | `limit` | integer | no | `SLACK_MESSAGE_LIMIT` (50) | Page size |
 | `cursor` | string | no | — | Continues from the cursor printed by the previous call |
+| `oldest` | string | no | — | Start of a time range, Unix timestamp like `1712345678.123456`, inclusive |
+| `latest` | string | no | — | End of a time range, same format, inclusive |
 | `detail` | string | no | `compact` | `compact` or `full`; see [Detail modes](#detail-modes) |
+
+`oldest` and/or `latest` read an inclusive time range of the thread and combine with `ts`, `limit` and `cursor`; neither is sent when unset. A value Slack could not parse as a timestamp is rejected before the request.
 
 ### search_messages
 

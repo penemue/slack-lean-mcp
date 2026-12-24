@@ -28,6 +28,7 @@ import kotlinx.serialization.json.put
 
 class ToolsTest {
     private val history = TOOL_DEFS.single { it.name == "conversations_history" }
+    private val replies = TOOL_DEFS.single { it.name == "conversations_replies" }
     private val search = TOOL_DEFS.single { it.name == "search_messages" }
 
     @Test
@@ -378,5 +379,70 @@ class ToolsTest {
             JsonArray(listOf(JsonPrimitive("asc"), JsonPrimitive("desc"))),
             sortDir?.get("enum"),
         )
+    }
+
+    @Test
+    fun `time range replies forwards inclusive bounds`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("ts", "1712345678.123456")
+            put("oldest", "1712345600.000000")
+            put("latest", "1712349999.000000")
+            put("limit", 20)
+        }
+
+        val params = replies.toParams(args)
+
+        assertEquals("1712345600.000000", params["oldest"])
+        assertEquals("1712349999.000000", params["latest"])
+        assertEquals("true", params["inclusive"])
+        assertEquals("1712345678.123456", params["ts"])
+        assertEquals("20", params["limit"])
+    }
+
+    @Test
+    fun `time range replies keeps the root ts and the cursor`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("ts", "1712345678.123456")
+            put("oldest", " 1712345600 ")
+            put("cursor", "next-page")
+        }
+
+        val params = replies.toParams(args)
+
+        assertEquals("1712345600", params["oldest"])
+        assertEquals(null, params["latest"])
+        assertEquals("true", params["inclusive"])
+        assertEquals("next-page", params["cursor"])
+    }
+
+    @Test
+    fun `replies omit the time range arguments when they are unset or blank`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("ts", "1712345678.123456")
+            put("oldest", "  ")
+            put("latest", "")
+        }
+
+        val params = replies.toParams(args)
+
+        assertEquals(null, params["oldest"])
+        assertEquals(null, params["latest"])
+        assertEquals(null, params["inclusive"])
+    }
+
+    @Test
+    fun `replies reject a timestamp Slack could not parse`() {
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("ts", "1712345678.123456")
+            put("latest", "yesterday")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { replies.toParams(args) }
+
+        assertEquals("latest must be a Unix timestamp like 1712345678.123456", error.message)
     }
 }
