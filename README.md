@@ -8,6 +8,12 @@ Read-only [Slack](https://slack.com) MCP server designed to conserve model conte
 
 > This project is not affiliated with or endorsed by Slack Technologies, LLC.
 
+## Why not a Slack app
+
+The usual way is a Slack app installed into the workspace with read scopes: an `xoxb` bot token, plus an extra `xoxp` user token for `search.messages`, which a bot token cannot call. This server deliberately avoids that path. There is no app to create at `api.slack.com/apps`, no installation to be approved by workspace admins, and no bot to invite to private channels: sign-in happens in a browser as the user, and the server reuses that session.
+
+The tools therefore see exactly what the signed-in person sees — private channels, direct messages and group conversations included — and `search_messages` works without a second token. The trade-off is that these are browser session credentials rather than a scoped app token: read-only access is enforced by the tool set, not by Slack scopes, and the initial sign-in needs a Chrome window on the machine running the server.
+
 ## Prerequisites
 
 - JDK 21.
