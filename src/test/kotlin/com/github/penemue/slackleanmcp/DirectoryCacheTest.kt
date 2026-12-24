@@ -251,9 +251,10 @@ class DirectoryCacheTest {
             emptyMessage = ::memberChannelsEmptyMessage,
         )
 
+        val cursor = cachedListCursor(1, cachedListFingerprint(listOf("C1  #general [member]", "C3  #mine [member]")))
         assertEquals(
             "C1  #general [member]\n" +
-                "… 1 more channels matched; narrow the filter or raise limit\n" +
+                "… 1 more channels matched; pass cursor=$cursor for the next page, or narrow the filter or raise limit\n" +
                 "Cached channels refreshed 0 minutes ago",
             result,
         )
@@ -336,4 +337,147 @@ class DirectoryCacheTest {
         assertTrue(logs.isNotEmpty())
         assertTrue(logs.all { it.contains("skipped") })
     }
+
+    @Test
+    fun `cursor reads the next cached page without gaps or repeats`() {
+        val lines = (1..5).map { "C$it  #channel$it" }
+        val first = renderCachedList(
+            lines = lines,
+            limit = 2,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+        )
+        val second = renderCachedList(
+            lines = lines,
+            limit = 2,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            cursor = cursorFrom(first),
+        )
+        val third = renderCachedList(
+            lines = lines,
+            limit = 2,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            cursor = cursorFrom(second),
+        )
+
+        assertEquals("C1  #channel1\nC2  #channel2\n" + moreTail(lines, 3, 2), first)
+        assertEquals("C3  #channel3\nC4  #channel4\n" + moreTail(lines, 1, 4), second)
+        assertEquals("C5  #channel5\nCached channels refreshed 0 minutes ago", third)
+    }
+
+    @Test
+    fun `cursor continues the filtered and member only result`() {
+        val lines = listOf("C1  #mine [member]", "C2  #mine-other [member]", "C3  #mine-third")
+        val matched = listOf("C1  #mine [member]", "C2  #mine-other [member]")
+        val first = renderCachedList(
+            lines = lines,
+            limit = 1,
+            filter = "mine",
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            keepLine = ::isMemberChannelLine,
+        )
+        val second = renderCachedList(
+            lines = lines,
+            limit = 1,
+            filter = "mine",
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            keepLine = ::isMemberChannelLine,
+            cursor = cursorFrom(first),
+        )
+
+        assertEquals("C1  #mine [member]\n" + moreTail(matched, 1, 1), first)
+        assertEquals("C2  #mine-other [member]\nCached channels refreshed 0 minutes ago", second)
+    }
+
+    @Test
+    fun `cursor is rejected when the cache or the filter changed the matched list`() {
+        val first = renderCachedList(
+            lines = listOf("C1  #one", "C2  #two"),
+            limit = 1,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+        )
+        val cursor = cursorFrom(first)
+
+        val refreshed = assertFailsWith<IllegalArgumentException> {
+            renderCachedList(
+                lines = listOf("C1  #one", "C2  #two", "C3  #three"),
+                limit = 1,
+                filter = null,
+                noun = "channels",
+                snapshotAge = 0.seconds,
+                cursor = cursor,
+            )
+        }
+        val filtered = assertFailsWith<IllegalArgumentException> {
+            renderCachedList(
+                lines = listOf("C1  #one", "C2  #two"),
+                limit = 1,
+                filter = "two",
+                noun = "channels",
+                snapshotAge = 0.seconds,
+                cursor = cursor,
+            )
+        }
+
+        assertEquals("cursor no longer matches the cached list; call the tool again without cursor", refreshed.message)
+        assertEquals(refreshed.message, filtered.message)
+    }
+
+    @Test
+    fun `cursor is rejected when it was not printed by the tool`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            renderCachedList(
+                lines = listOf("C1  #one", "C2  #two"),
+                limit = 1,
+                filter = null,
+                noun = "channels",
+                snapshotAge = 0.seconds,
+                cursor = "page-2",
+            )
+        }
+
+        assertEquals("cursor is not a valid list cursor; pass back a cursor printed by a previous call", error.message)
+    }
+
+    @Test
+    fun `cursor past the end reports that the list ended`() {
+        val lines = listOf("C1  #one", "C2  #two")
+        val result = renderCachedList(
+            lines = lines,
+            limit = 1,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            cursor = cachedListCursor(2, cachedListFingerprint(lines)),
+        )
+
+        assertEquals("No more channels beyond this cursor.\nCached channels refreshed 0 minutes ago", result)
+    }
+
+    @Test
+    fun `cursor is rejected when the request has to scan Slack live`() {
+        rejectLiveScanCursor(null, "channels")
+
+        val error = assertFailsWith<IllegalArgumentException> {
+            rejectLiveScanCursor("v1:50:1a2b3c4d", "users")
+        }
+
+        assertEquals("cursor is printed only for the cached users list; repeat the call without cursor", error.message)
+    }
+
+    private fun cursorFrom(result: String): String =
+        result.substringAfter("pass cursor=").substringBefore(' ')
+
+    private fun moreTail(matched: List<String>, remaining: Int, offset: Int): String =
+        "… $remaining more channels matched; pass cursor=${cachedListCursor(offset, cachedListFingerprint(matched))} " +
+            "for the next page, or narrow the filter or raise limit\nCached channels refreshed 0 minutes ago"
 }

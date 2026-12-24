@@ -150,6 +150,8 @@ internal fun CoroutineScope.refreshDirectories(
  * The filter argument and the filters list are merged: a line is kept once when it contains any keyword.
  * A line rejected by [keepLine] is skipped before the keyword match and before the limit apply, and when no
  * line is left, [emptyMessage] builds the nothing-found text from the keyword count.
+ * A [cursor] printed by an earlier call continues the matched list from its offset; a cursor of another list,
+ * of a changed cache or of another filter is rejected.
  * The trailing note tells the caller how old the snapshot is.
  */
 internal fun renderCachedList(
@@ -161,6 +163,7 @@ internal fun renderCachedList(
     filters: List<String> = emptyList(),
     keepLine: (String) -> Boolean = { true },
     emptyMessage: ((Int) -> String)? = null,
+    cursor: String? = null,
 ): String {
     require(limit > 0) { "limit must be greater than zero" }
     val keywords = filterKeywords(filter, filters)
@@ -173,21 +176,66 @@ internal fun renderCachedList(
     if (matched.isEmpty()) {
         return emptyMessage?.invoke(keywords.size) ?: defaultEmptyMessage(noun, keywords.size)
     }
+    val fingerprint = cachedListFingerprint(matched)
+    val offset = cursor?.let { cursorOffset(it, fingerprint) } ?: 0
+    if (offset >= matched.size) {
+        return "No more $noun beyond this cursor.\n${cacheAgeNote(noun, snapshotAge)}"
+    }
+    val page = matched.subList(offset, minOf(offset + limit, matched.size))
+    val remaining = matched.size - offset - page.size
     return buildString {
-        append(matched.take(limit).joinToString("\n"))
-        if (matched.size > limit) {
+        append(page.joinToString("\n"))
+        if (remaining > 0) {
             append("\n… ")
-            append(matched.size - limit)
+            append(remaining)
             append(" more ")
             append(noun)
-            append(" matched; narrow the ")
+            append(" matched; pass cursor=")
+            append(cachedListCursor(offset + page.size, fingerprint))
+            append(" for the next page, or narrow the ")
             append(if (keywords.size > 1) "filters" else "filter")
             append(" or raise limit")
         }
-        append("\nCached ")
-        append(noun)
-        append(" refreshed ")
-        append(snapshotAge.inWholeMinutes)
-        append(" minutes ago")
+        append('\n')
+        append(cacheAgeNote(noun, snapshotAge))
     }
 }
+
+/**
+ * Cursor version of a cached list page; a value of any other shape is rejected by [renderCachedList].
+ */
+internal const val LIST_CURSOR_VERSION = "v1"
+
+/**
+ * Builds the cursor that continues a cached list from the given offset.
+ */
+internal fun cachedListCursor(offset: Int, fingerprint: String): String =
+    "$LIST_CURSOR_VERSION:$offset:$fingerprint"
+
+/**
+ * Fingerprints the matched lines, so the cursor stops working when the cache or the filter changes the list.
+ */
+internal fun cachedListFingerprint(matched: List<String>): String =
+    matched.hashCode().toUInt().toString(16).padStart(8, '0')
+
+/**
+ * Rejects a cached list cursor when the request has to be served by a live Slack scan.
+ */
+internal fun rejectLiveScanCursor(cursor: String?, noun: String) {
+    require(cursor == null) { "cursor is printed only for the cached $noun list; repeat the call without cursor" }
+}
+
+private val LIST_CURSOR_PATTERN = Regex("^$LIST_CURSOR_VERSION:(\\d{1,9}):([0-9a-f]{8})$")
+
+private fun cursorOffset(cursor: String, fingerprint: String): Int {
+    val match = requireNotNull(LIST_CURSOR_PATTERN.matchEntire(cursor)) {
+        "cursor is not a valid list cursor; pass back a cursor printed by a previous call"
+    }
+    require(match.groupValues[2] == fingerprint) {
+        "cursor no longer matches the cached list; call the tool again without cursor"
+    }
+    return match.groupValues[1].toInt()
+}
+
+private fun cacheAgeNote(noun: String, snapshotAge: Duration): String =
+    "Cached $noun refreshed ${snapshotAge.inWholeMinutes} minutes ago"

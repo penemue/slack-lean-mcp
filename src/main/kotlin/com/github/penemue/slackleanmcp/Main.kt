@@ -106,7 +106,9 @@ fun main() {
                         val limit = request.arguments.boundedInt("limit", limits.listLimit, limits.listLimit)
                         val filter = request.arguments.str("filter")
                         val filters = request.arguments.filters()
+                        val cursor = request.arguments.str("cursor")?.trim()?.takeIf { it.isNotEmpty() }
                         val isUsers = tool.name == "users_list"
+                        val noun = if (isUsers) "users" else "channels"
                         val channelTypes = request.arguments.str("channel_types")?.trim()?.takeIf { it.isNotEmpty() }
                         val memberOnly = !isUsers && booleanArg(request.arguments, "member_only") == true
                         val keepAllLines: (String) -> Boolean = { true }
@@ -124,15 +126,17 @@ fun main() {
                                 lines = snapshot.lines,
                                 limit = limit,
                                 filter = filter,
-                                noun = if (isUsers) "users" else "channels",
+                                noun = noun,
                                 snapshotAge = (System.currentTimeMillis() - snapshot.builtAtMillis).milliseconds,
                                 filters = filters,
                                 keepLine = keepLine,
                                 emptyMessage = emptyMessage,
+                                cursor = cursor,
                             )
                         } else {
-                            val fetchPage: suspend (String?) -> JsonObject = { cursor ->
-                                val page = slack.call(tool.method, params + ("cursor" to cursor))
+                            rejectLiveScanCursor(cursor, noun)
+                            val fetchPage: suspend (String?) -> JsonObject = { pageCursor ->
+                                val page = slack.call(tool.method, params + ("cursor" to pageCursor))
                                 Json.parseToJsonElement(page) as JsonObject
                             }
                             if (isUsers) {

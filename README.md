@@ -115,8 +115,11 @@ G098ZY765  mpdm-alice--bob-1 — Group messaging with: @alice @bob (3 members) [
 | `filter` | string | no | — | Substring match against the line; see [Filters](#filters) |
 | `filters` | string[] | no | — | Several keywords in one call |
 | `member_only` | boolean | no | — | Keep only the conversations the signed-in user belongs to |
+| `cursor` | string | no | — | Next page of a cached list, from the cursor printed by the previous call |
 
 Without a filter, one page of up to `limit` channels is returned and more are reported with `… more channels not shown; use filter to narrow the search`. With a filter, the tool scans up to 50 pages within a 20-second budget, reports an incomplete scan, and prints `No channels matched the filter.` on a miss; a cached list is matched locally (see [Caching](#caching)). `member_only=true` keeps only the conversations that carry the `[member]` marker, channels, direct and group messages alike, on both the cached and the live path; it combines with `filter`, `filters` and `limit`, and when nothing is left the tool prints `No channels you are a member of were found.`, or `No channels you are a member of matched the filter.` when a keyword narrowed the list. `public_channel` and `private_channel` come from the cached channel list, `im` and `mpim` from the cached direct message list, and a request spanning both lists prints the channels first and the direct and group messages after them; any other `channel_types` value scans Slack live and ends with a note. Never list all channels: for the whole list or the maximum limit, pass `limit` = `SLACK_LIST_LIMIT` with a filter.
+
+`cursor` reads the next page of a cached list: pass the value printed after `pass cursor=` and the page continues where the previous one stopped, with no gaps and no repeats, combining with `filter`, `filters`, `member_only` and `limit`. The cursor belongs to the matched list, so once the cache is refreshed or the keywords change it is rejected with `cursor no longer matches the cached list; call the tool again without cursor`, and a value the tool never printed gives `cursor is not a valid list cursor; pass back a cursor printed by a previous call`. A live Slack scan has no cursor of its own, so a cursor passed to it fails with `cursor is printed only for the cached channels list; repeat the call without cursor`.
 
 ### channels_info
 
@@ -212,6 +215,7 @@ Filtering, paging, caching and guidance work as in [`channels_list`](#channels_l
 | `limit` | integer | no | `SLACK_LIST_LIMIT` (50) | Returned lines, not the Slack page size |
 | `filter` | string | no | — | Substring match against the line; see [Filters](#filters) |
 | `filters` | string[] | no | — | Several keywords in one call |
+| `cursor` | string | no | — | Next page of the cached user list, from the cursor printed by the previous call |
 
 ### users_info
 
@@ -231,7 +235,7 @@ One user by exact ID, as unmodified Slack JSON: custom profile fields, avatars, 
 
 ### Caching
 
-The channel, direct message and user lists are cached in memory: all three are downloaded in the background at startup and refreshed every `SLACK_DIRECTORY_REFRESH_MINUTES` minutes (30 by default), pausing between pages to stay inside rate limits. Until the cache is ready, filtered searches scan Slack live; afterwards they match locally and the output ends with the cache age. A failed refresh keeps the previous cache and retries in 2 minutes. The caches cover `public_channel`, `private_channel`, `im` and `mpim`: a request spanning the channel and the direct message lists merges both, printing the channels first and the age of the oldest of the two, while any other `channel_types` value goes to Slack and the output ends with a note.
+The channel, direct message and user lists are cached in memory: all three are downloaded in the background at startup and refreshed every `SLACK_DIRECTORY_REFRESH_MINUTES` minutes (30 by default), pausing between pages to stay inside rate limits. Until the cache is ready, filtered searches scan Slack live; afterwards they match locally and the output ends with the cache age. A failed refresh keeps the previous cache and retries in 2 minutes. The caches cover `public_channel`, `private_channel`, `im` and `mpim`: a request spanning the channel and the direct message lists merges both, printing the channels first and the age of the oldest of the two, while any other `channel_types` value goes to Slack and the output ends with a note. A cached list is read page by page with the printed `cursor`, which keeps working across refreshes as long as the matched lines stay the same and fails once they change.
 
 ### Rate limits
 

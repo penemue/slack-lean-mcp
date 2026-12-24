@@ -471,6 +471,24 @@ class ToolsTest {
     }
 
     @Test
+    fun `directory list schemas declare an optional cursor`() {
+        val cursors = listOf("channels_list", "users_list").map { name ->
+            TOOL_DEFS.single { it.name == name }.schema.properties?.get("cursor") as? JsonObject
+        }
+
+        assertTrue(cursors.all { cursor -> cursor.str("type") == "string" && cursor.str("default") == null })
+    }
+
+    @Test
+    fun `channels list does not send the cursor to Slack`() {
+        val tool = TOOL_DEFS.single { it.name == "channels_list" }
+
+        val params = tool.toParams(buildJsonObject { put("cursor", "v1:50:1a2b3c4d") })
+
+        assertTrue("cursor" !in params)
+    }
+
+    @Test
     fun `boolean arg reads JSON booleans and the true and false strings`() {
         assertEquals(true, booleanArg(buildJsonObject { put("member_only", true) }, "member_only"))
         assertEquals(false, booleanArg(buildJsonObject { put("member_only", false) }, "member_only"))

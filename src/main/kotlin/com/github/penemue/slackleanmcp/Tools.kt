@@ -55,6 +55,9 @@ private fun channelsListDescription(listLimit: Int): String = """
     limit caps the number of returned lines, not the Slack page size, and is capped at $listLimit; larger values are clamped.
     Never list all channels: pass filter, one call per keyword. If asked for "the maximum limit" or "the whole list", use limit=$listLimit with filter instead.
     Without filter, returns one page of up to limit channels and reports when more are available.
+    To read the next page of a cached list, pass the cursor printed at the end of the previous page; it combines with
+    filter, filters, member_only and limit, and is rejected when the cache or the filter changed the matched list or when
+    the request has to scan Slack live.
     With filter, scans up to 50 pages until limit matches are found, channels are exhausted, or the 20-second scan budget runs out.
     Once the background channel and direct message lists are cached, filter runs locally against them without Slack requests and the output ends with the age of the oldest cache used; until then the tool scans Slack live.
     conversations.list is rate limited (about 20 requests per minute): when a call fails with
@@ -123,6 +126,9 @@ private fun usersListDescription(listLimit: Int): String = """
     limit caps the number of returned lines, not the Slack page size, and is capped at $listLimit; larger values are clamped.
     Never list all users: pass filter, one call per name. If asked for "the maximum limit" or "the whole list", use limit=$listLimit with filter instead.
     Without filter, returns one page of up to limit users and reports when more are available.
+    To read the next page of a cached list, pass the cursor printed at the end of the previous page; it combines with
+    filter, filters and limit, and is rejected when the cache or the filter changed the matched list or when the request
+    has to scan Slack live.
     With filter, scans up to 50 pages until limit matches are found, users are exhausted, or the 20-second scan budget runs out.
     Once the background user list is cached, filter runs locally against it without Slack requests and the output ends with the cache age; until then the tool scans Slack live.
     users.list is rate limited (about 20 requests per minute): when a call fails with
@@ -157,6 +163,7 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
             "filter" to stringProperty(),
             "filters" to filtersProperty(),
             "member_only" to booleanProperty(),
+            "cursor" to stringProperty(),
         ),
     ) { args ->
         mapOf(
@@ -268,6 +275,7 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
             "limit" to integerProperty(DEFAULT_LIST_LIMIT, limits.listLimit),
             "filter" to stringProperty(),
             "filters" to filtersProperty(),
+            "cursor" to stringProperty(),
         ),
     ) { args ->
         mapOf("limit" to slackPageLimit(args, limits.listLimit))
