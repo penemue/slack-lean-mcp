@@ -240,6 +240,56 @@ class DirectoryCacheTest {
     }
 
     @Test
+    fun `member only filters cached lines before the limit applies`() {
+        val result = renderCachedList(
+            lines = listOf("C1  #general [member]", "C2  #random", "C3  #mine [member]"),
+            limit = 1,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        )
+
+        assertEquals(
+            "C1  #general [member]\n" +
+                "… 1 more channels matched; narrow the filter or raise limit\n" +
+                "Cached channels refreshed 0 minutes ago",
+            result,
+        )
+    }
+
+    @Test
+    fun `member only reports when the cached list has no joined conversation`() {
+        val result = renderCachedList(
+            lines = listOf("C2  #random"),
+            limit = 20,
+            filter = null,
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        )
+
+        assertEquals("No channels you are a member of were found.", result)
+    }
+
+    @Test
+    fun `member only reports a filter miss as a member-only miss`() {
+        val result = renderCachedList(
+            lines = listOf("C1  #general [member]", "C2  #target"),
+            limit = 20,
+            filter = "target",
+            noun = "channels",
+            snapshotAge = 0.seconds,
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        )
+
+        assertEquals("No channels you are a member of matched the filter.", result)
+    }
+
+    @Test
     fun `merging no snapshots is rejected`() {
         assertFailsWith<IllegalArgumentException> { mergeSnapshots(emptyList()) }
     }

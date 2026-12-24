@@ -287,6 +287,82 @@ class ChannelsListTest {
         assertEquals("C1  #general [member]\nC2  #random\nD1  U02ABCDEF [member]", result)
     }
 
+    @Test
+    fun `member only keeps joined conversations before the limit applies`() = runBlocking {
+        val result = renderChannelsList(
+            limit = 2,
+            filter = null,
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        ) {
+            page(
+                channel("C1", name = "general", isMember = true),
+                channel("C2", name = "random"),
+                channel("C3", name = "private", isMember = true),
+                channel("C4", name = "also-mine", isMember = true),
+            )
+        }
+
+        assertEquals(
+            "C1  #general [member]\nC3  #private [member]\n" +
+                "… more channels not shown; use filter to narrow the search",
+            result,
+        )
+    }
+
+    @Test
+    fun `member only combines with the keyword filter`() = runBlocking {
+        val result = renderChannelsList(
+            limit = 200,
+            filter = "target",
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        ) {
+            page(
+                channel("C1", name = "target", isMember = true),
+                channel("C2", name = "target-other"),
+                channel("C3", name = "rest", isMember = true),
+                directMessage("D1", peer = "U02ABCDEF", isMember = true),
+            )
+        }
+
+        assertEquals("C1  #target [member]", result)
+    }
+
+    @Test
+    fun `member only reports when no joined conversation is left`() = runBlocking {
+        val result = renderChannelsList(
+            limit = 200,
+            filter = null,
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        ) {
+            page(
+                channel("C1", name = "general"),
+                directMessage("D1", peer = "U02ABCDEF"),
+            )
+        }
+
+        assertEquals("No channels you are a member of were found.", result)
+    }
+
+    @Test
+    fun `member only reports a filter miss as a member-only miss`() = runBlocking {
+        val result = renderChannelsList(
+            limit = 200,
+            filter = "target",
+            keepLine = ::isMemberChannelLine,
+            emptyMessage = ::memberChannelsEmptyMessage,
+        ) {
+            page(
+                channel("C1", name = "general", isMember = true),
+                channel("C2", name = "target-other"),
+            )
+        }
+
+        assertEquals("No channels you are a member of matched the filter.", result)
+    }
+
     private fun render(
         page: JsonObject,
         limit: Int = 200,

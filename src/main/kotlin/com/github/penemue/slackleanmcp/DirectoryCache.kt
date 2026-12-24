@@ -148,6 +148,8 @@ internal fun CoroutineScope.refreshDirectories(
 /**
  * Filters a cached directory snapshot locally and caps the result at limit lines.
  * The filter argument and the filters list are merged: a line is kept once when it contains any keyword.
+ * A line rejected by [keepLine] is skipped before the keyword match and before the limit apply, and when no
+ * line is left, [emptyMessage] builds the nothing-found text from the keyword count.
  * The trailing note tells the caller how old the snapshot is.
  */
 internal fun renderCachedList(
@@ -157,16 +159,19 @@ internal fun renderCachedList(
     noun: String,
     snapshotAge: Duration,
     filters: List<String> = emptyList(),
+    keepLine: (String) -> Boolean = { true },
+    emptyMessage: ((Int) -> String)? = null,
 ): String {
     require(limit > 0) { "limit must be greater than zero" }
     val keywords = filterKeywords(filter, filters)
+    val candidates = lines.filter(keepLine)
     val matched = if (keywords.isEmpty()) {
-        lines
+        candidates
     } else {
-        lines.filter { line -> keywords.any { line.contains(it, ignoreCase = true) } }
+        candidates.filter { line -> keywords.any { line.contains(it, ignoreCase = true) } }
     }
     if (matched.isEmpty()) {
-        return if (keywords.isNotEmpty()) noMatchMessage(noun, keywords.size) else "No $noun found."
+        return emptyMessage?.invoke(keywords.size) ?: defaultEmptyMessage(noun, keywords.size)
     }
     return buildString {
         append(matched.take(limit).joinToString("\n"))

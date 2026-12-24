@@ -30,6 +30,8 @@ private const val MAX_FILTER_PAGES = 50
  * Without a filter, fetches a single page. Filtered searches follow cursors across at most
  * 50 pages, stop when the optional time budget runs out, and report when the scan is incomplete.
  * The filter argument and the filters list are merged: a line matches when it contains any keyword.
+ * A line rejected by [keepLine] is skipped before the keyword match and before the limit apply, and when no
+ * line is left, [emptyMessage] builds the nothing-found text from the keyword count.
  * Status and truncation messages are built from the item noun.
  * A Slack error during a multi-page scan keeps the matches collected so far and reports the failure.
  */
@@ -42,6 +44,8 @@ internal suspend fun renderPagedList(
     format: (JsonObject) -> String,
     fetchPage: suspend (cursor: String?) -> JsonObject,
     scanBudget: Duration? = null,
+    keepLine: (String) -> Boolean = { true },
+    emptyMessage: ((Int) -> String)? = null,
 ): String {
     require(limit > 0) { "limit must be greater than zero" }
     val keywords = filterKeywords(filter, filters)
@@ -72,7 +76,7 @@ internal suspend fun renderPagedList(
             if (item == null) continue
             scannedCount++
             val line = format(item)
-            if (keywords.isEmpty() || keywords.any { line.contains(it, ignoreCase = true) }) {
+            if (keepLine(line) && (keywords.isEmpty() || keywords.any { line.contains(it, ignoreCase = true) })) {
                 lines += line
             }
         }
@@ -93,8 +97,7 @@ internal suspend fun renderPagedList(
 
     val body = when {
         lines.isNotEmpty() -> lines.joinToString("\n")
-        keywords.isNotEmpty() -> noMatchMessage(noun, keywords.size)
-        else -> "No $noun found."
+        else -> emptyMessage?.invoke(keywords.size) ?: defaultEmptyMessage(noun, keywords.size)
     }
     return buildString {
         append(body)
@@ -135,6 +138,12 @@ internal suspend fun renderPagedList(
  */
 internal fun noMatchMessage(noun: String, keywordCount: Int): String =
     if (keywordCount > 1) "No $noun matched the filters." else "No $noun matched the filter."
+
+/**
+ * Builds the default nothing-found text: a plain miss without keywords, a filter miss with them.
+ */
+internal fun defaultEmptyMessage(noun: String, keywordCount: Int): String =
+    if (keywordCount == 0) "No $noun found." else noMatchMessage(noun, keywordCount)
 
 internal fun JsonObject.nextCursor(): String? =
     (this["response_metadata"] as? JsonObject)

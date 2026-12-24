@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -458,5 +459,38 @@ class ToolsTest {
         val error = assertFailsWith<IllegalArgumentException> { replies.toParams(args) }
 
         assertEquals("latest must be a Unix timestamp like 1712345678.123456", error.message)
+    }
+
+    @Test
+    fun `channels list schema declares the boolean member filter`() {
+        val schema = TOOL_DEFS.single { it.name == "channels_list" }.schema
+        val memberOnly = schema.properties?.get("member_only") as? JsonObject
+
+        assertEquals("boolean", memberOnly.str("type"))
+        assertEquals(null, memberOnly.str("default"))
+    }
+
+    @Test
+    fun `boolean arg reads JSON booleans and the true and false strings`() {
+        assertEquals(true, booleanArg(buildJsonObject { put("member_only", true) }, "member_only"))
+        assertEquals(false, booleanArg(buildJsonObject { put("member_only", false) }, "member_only"))
+        assertEquals(true, booleanArg(buildJsonObject { put("member_only", " True ") }, "member_only"))
+        assertEquals(false, booleanArg(buildJsonObject { put("member_only", "false") }, "member_only"))
+    }
+
+    @Test
+    fun `boolean arg treats absent and blank values as unset`() {
+        assertEquals(null, booleanArg(null, "member_only"))
+        assertEquals(null, booleanArg(buildJsonObject { put("member_only", "  ") }, "member_only"))
+        assertEquals(null, booleanArg(buildJsonObject { put("member_only", JsonNull) }, "member_only"))
+    }
+
+    @Test
+    fun `boolean arg rejects values that are neither true nor false`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            booleanArg(buildJsonObject { put("member_only", "yes") }, "member_only")
+        }
+
+        assertEquals("member_only must be true or false", error.message)
     }
 }

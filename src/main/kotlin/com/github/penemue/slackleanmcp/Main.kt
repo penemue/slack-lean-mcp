@@ -108,6 +108,10 @@ fun main() {
                         val filters = request.arguments.filters()
                         val isUsers = tool.name == "users_list"
                         val channelTypes = request.arguments.str("channel_types")?.trim()?.takeIf { it.isNotEmpty() }
+                        val memberOnly = !isUsers && booleanArg(request.arguments, "member_only") == true
+                        val keepAllLines: (String) -> Boolean = { true }
+                        val keepLine: (String) -> Boolean = if (memberOnly) ::isMemberChannelLine else keepAllLines
+                        val emptyMessage = if (memberOnly) ::memberChannelsEmptyMessage else null
                         val snapshot = directorySnapshot(
                             channelTypes = channelTypes,
                             channelsCache = channelsCache,
@@ -123,6 +127,8 @@ fun main() {
                                 noun = if (isUsers) "users" else "channels",
                                 snapshotAge = (System.currentTimeMillis() - snapshot.builtAtMillis).milliseconds,
                                 filters = filters,
+                                keepLine = keepLine,
+                                emptyMessage = emptyMessage,
                             )
                         } else {
                             val fetchPage: suspend (String?) -> JsonObject = { cursor ->
@@ -145,6 +151,8 @@ fun main() {
                                         scanBudget = FILTER_SCAN_TIME_BUDGET,
                                         filters = filters,
                                         userLabel = { id -> usersCache.entry(id) },
+                                        keepLine = keepLine,
+                                        emptyMessage = emptyMessage,
                                         fetchPage = fetchPage,
                                     ),
                                     liveScanNote(channelTypes),

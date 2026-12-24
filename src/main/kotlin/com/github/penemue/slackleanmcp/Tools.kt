@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -48,6 +49,8 @@ private fun channelsListDescription(listLimit: Int): String = """
     To find a channel by ID, pass its ID as filter; filter also matches names and topics case-insensitively.
     To search several keywords at once, pass them in filters (an array of strings): one call returns the union
     of matches, so batch synonyms there instead of calling the tool once per keyword.
+    Pass member_only=true to keep only the conversations you belong to, channels, direct and group messages alike;
+    it narrows both the cached list and a live scan, and combines with filter, filters and limit.
     Use channels_info to load the channel's full metadata by exact ID.
     limit caps the number of returned lines, not the Slack page size, and is capped at $listLimit; larger values are clamped.
     Never list all channels: pass filter, one call per keyword. If asked for "the maximum limit" or "the whole list", use limit=$listLimit with filter instead.
@@ -153,6 +156,7 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
             "limit" to integerProperty(DEFAULT_LIST_LIMIT, limits.listLimit),
             "filter" to stringProperty(),
             "filters" to filtersProperty(),
+            "member_only" to booleanProperty(),
         ),
     ) { args ->
         mapOf(
@@ -355,6 +359,25 @@ private fun envLimit(env: (String) -> String?, name: String, default: Int): Int 
 internal fun JsonObject?.boundedInt(key: String, default: Int, maximum: Int): Int =
     (str(key)?.toIntOrNull() ?: default).coerceIn(1, maximum)
 
+/**
+ * Read an optional boolean argument that accepts a JSON boolean or the strings "true" and "false".
+ * An absent or blank value is unset, and any other value is rejected with [$key must be true or false].
+ */
+internal fun booleanArg(args: JsonObject?, key: String): Boolean? {
+    val value = args?.get(key) ?: return null
+    if (value is JsonNull) return null
+    val primitive = value as? JsonPrimitive ?: throw IllegalArgumentException("$key must be true or false")
+    if (!primitive.isString) {
+        return primitive.booleanOrNull ?: throw IllegalArgumentException("$key must be true or false")
+    }
+    return when (primitive.content.trim().lowercase()) {
+        "" -> null
+        "true" -> true
+        "false" -> false
+        else -> throw IllegalArgumentException("$key must be true or false")
+    }
+}
+
 private val SEARCH_SORTS = setOf("score", "ts")
 private val SEARCH_SORT_DIRECTIONS = setOf("asc", "desc")
 
@@ -474,4 +497,8 @@ private fun integerProperty(default: Int, maximum: Int): JsonObject = buildJsonO
     put("type", "integer")
     put("default", default)
     put("maximum", maximum)
+}
+
+private fun booleanProperty(): JsonObject = buildJsonObject {
+    put("type", "boolean")
 }

@@ -31,6 +31,8 @@ internal suspend fun renderChannelsList(
     scanBudget: Duration? = null,
     filters: List<String> = emptyList(),
     userLabel: (String) -> String? = { null },
+    keepLine: (String) -> Boolean = { true },
+    emptyMessage: ((Int) -> String)? = null,
     fetchPage: suspend (cursor: String?) -> JsonObject,
 ): String = renderPagedList(
     limit = limit,
@@ -41,6 +43,8 @@ internal suspend fun renderChannelsList(
     format = { channel -> formatChannel(channel, userLabel) },
     fetchPage = fetchPage,
     scanBudget = scanBudget,
+    keepLine = keepLine,
+    emptyMessage = emptyMessage,
 )
 
 /**
@@ -68,9 +72,33 @@ internal fun formatChannel(channel: JsonObject, userLabel: (String) -> String? =
         }
         if (channel.boolean("is_private")) append(" [private]")
         if (channel.boolean("is_shared") || channel.boolean("is_ext_shared")) append(" [shared]")
-        if (channel.boolean("is_member")) append(" [member]")
+        if (channel.boolean("is_member")) append(MEMBER_MARKER)
     }
 }
+
+/**
+ * Trailing marker of a conversation the signed-in user belongs to.
+ */
+internal const val MEMBER_MARKER = " [member]"
+
+/**
+ * Message shown when a member-only channel request finds no conversation the signed-in user belongs to.
+ */
+internal const val NO_MEMBER_CHANNELS_MESSAGE = "No channels you are a member of were found."
+
+/**
+ * Builds the nothing-found message of a member-only channel request from the number of filter keywords.
+ */
+internal fun memberChannelsEmptyMessage(keywordCount: Int): String = when {
+    keywordCount == 0 -> NO_MEMBER_CHANNELS_MESSAGE
+    keywordCount > 1 -> "No channels you are a member of matched the filters."
+    else -> "No channels you are a member of matched the filter."
+}
+
+/**
+ * Keeps only the lines that carry the member marker; matches nothing else, so a rejected line is dropped.
+ */
+internal fun isMemberChannelLine(line: String): Boolean = line.endsWith(MEMBER_MARKER)
 
 private fun isDirectMessage(channel: JsonObject): Boolean =
     channel.boolean("is_im") ||
@@ -83,5 +111,5 @@ private fun formatDirectMessage(id: String, channel: JsonObject, userLabel: (Str
             append("  ")
             append(userLabel(peer) ?: peer)
         }
-        if (channel.boolean("is_member")) append(" [member]")
+        if (channel.boolean("is_member")) append(MEMBER_MARKER)
     }
