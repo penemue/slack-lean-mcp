@@ -72,9 +72,9 @@ The `SLACK_XOXC_TOKEN` and `SLACK_COOKIE` pair is a fallback, used when automati
 | `SLACK_XOXC_TOKEN` | Fallback only | — | Explicit `xoxc` token; must be set together with `SLACK_COOKIE` |
 | `SLACK_COOKIE` | Fallback only | — | Explicit Slack cookies; must be set together with `SLACK_XOXC_TOKEN` |
 | `SLACK_DIRECTORY_REFRESH_MINUTES` | No | `30` | How often the cached channel and user lists are rebuilt, in minutes |
-| `SLACK_MAX_LIST_LIMIT` | No | `50` | Maximum `limit` for `channels_list` and `users_list`; also the default `limit` |
-| `SLACK_MAX_MESSAGE_LIMIT` | No | `50` | Maximum `limit` for `conversations_history` and `conversations_replies` |
-| `SLACK_MAX_SEARCH_COUNT` | No | `20` | Maximum `count` for `search_messages` |
+| `SLACK_LIST_LIMIT` | No | `50` | Maximum `limit` for `channels_list` and `users_list`; also the default `limit` |
+| `SLACK_MESSAGE_LIMIT` | No | `50` | Maximum `limit` for `conversations_history` and `conversations_replies` |
+| `SLACK_SEARCH_COUNT` | No | `20` | Maximum `count` for `search_messages` |
 
 ## Tools
 
@@ -89,7 +89,7 @@ The `SLACK_XOXC_TOKEN` and `SLACK_COOKIE` pair is a fallback, used when automati
 | `users_list` | `limit`, `filter`, `filters` | `users.list` |
 | `users_info` | `user_id` | `users.info` |
 
-`channel_id`, `ts`, `user_id`, and `query` are required where listed. Limits default to and are capped by the `SLACK_MAX_LIST_LIMIT` (channel and user lists), `SLACK_MAX_MESSAGE_LIMIT` (history and replies) and `SLACK_MAX_SEARCH_COUNT` (search) environment variables (50/50/20 by default); larger values are clamped and the schema advertises the maximum. Channel types default to `public_channel,private_channel`.
+`channel_id`, `ts`, `user_id`, and `query` are required where listed. Limits default to and are capped by the `SLACK_LIST_LIMIT` (channel and user lists), `SLACK_MESSAGE_LIMIT` (history and replies) and `SLACK_SEARCH_COUNT` (search) environment variables (50/50/20 by default); larger values are clamped and the schema advertises the maximum. Channel types default to `public_channel,private_channel`.
 
 `users_list` returns one line per user: `U02ABCDEF  John Doe (@john.doe) — Frontend`, with ` [bot]` and ` [deleted]` markers where applicable. The optional `filter` is a case-insensitive substring match against the formatted line, including names, usernames, IDs, and titles. Filtered searches scan up to 50 pages within a 20-second scan budget and report incomplete results; `limit` caps the number of returned user lines.
 
