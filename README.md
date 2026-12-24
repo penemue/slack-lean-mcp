@@ -78,33 +78,146 @@ The `SLACK_XOXC_TOKEN` and `SLACK_COOKIE` pair is a fallback, used when automati
 
 ## Tools
 
-| Tool | Arguments | Slack API method |
+Every tool is read-only. Output is compact plain text; `detail=full` returns the unmodified Slack JSON, as `auth_test`, `channels_info` and `users_info` always do.
+
+| Tool | Slack API method | Output |
 |---|---|---|
-| `auth_test` | — | `auth.test` |
-| `channels_list` | `channel_types`, `limit`, `filter`, `filters` | `conversations.list` |
-| `channels_info` | `channel_id` | `conversations.info` |
-| `conversations_history` | `channel_id`, `limit`, `cursor`, `message_ts`, `oldest`, `latest`, `detail` | `conversations.history` |
-| `conversations_replies` | `channel_id`, `ts`, `limit`, `cursor`, `detail` | `conversations.replies` |
-| `search_messages` | `query`, `count`, `page`, `detail` | `search.messages` |
-| `users_list` | `limit`, `filter`, `filters` | `users.list` |
-| `users_info` | `user_id` | `users.info` |
+| [`auth_test`](#auth_test) | `auth.test` | Raw JSON |
+| [`channels_list`](#channels_list) | `conversations.list` | One line per channel |
+| [`channels_info`](#channels_info) | `conversations.info` | Raw JSON |
+| [`conversations_history`](#conversations_history) | `conversations.history` | One line per message |
+| [`conversations_replies`](#conversations_replies) | `conversations.replies` | One line per thread message |
+| [`search_messages`](#search_messages) | `search.messages` | One line per match |
+| [`users_list`](#users_list) | `users.list` | One line per user |
+| [`users_info`](#users_info) | `users.info` | Raw JSON |
 
-`channel_id`, `ts`, `user_id`, and `query` are required where listed. Limits default to and are capped by the `SLACK_LIST_LIMIT` (channel and user lists), `SLACK_MESSAGE_LIMIT` (history and replies) and `SLACK_SEARCH_COUNT` (search) environment variables (50/50/20 by default); larger values are clamped and the schema advertises the maximum. Channel types default to `public_channel,private_channel`.
+Limits default to and are capped by `SLACK_LIST_LIMIT` (channel and user lists), `SLACK_MESSAGE_LIMIT` (history and replies) and `SLACK_SEARCH_COUNT` (search) — 50/50/20 by default; larger values are clamped and the schema advertises the maximum.
 
-`users_list` returns one line per user: `U02ABCDEF  John Doe (@john.doe) — Frontend`, with ` [bot]` and ` [deleted]` markers where applicable. The optional `filter` is a case-insensitive substring match against the formatted line, including names, usernames, IDs, and titles. Filtered searches scan up to 50 pages within a 20-second scan budget and report incomplete results; `limit` caps the number of returned user lines.
+### auth_test
 
-`channels_list` returns one line per channel: `C012AB3CD  #general — Company-wide announcements (128 members)`, with ` [private]` and ` [shared]` markers where applicable. Its optional `filter` works like the `users_list` filter: a case-insensitive substring match against the formatted line that scans up to 50 pages within a 20-second scan budget and reports incomplete results.
+`auth.test` with the stored session: the raw Slack response with the current user, team and workspace IDs. Takes no arguments; use it to check that the server is ready.
 
-`filters` accepts several keywords in one call and returns their union; `filter` and `filters` are merged and deduplicated, so a single call replaces several single-filter calls.
+### channels_list
 
-The channel and user lists are cached in memory. The server downloads both lists in the background at startup and refreshes them every `SLACK_DIRECTORY_REFRESH_MINUTES` minutes (30 by default), pausing between pages to stay inside Slack's rate limits. Until the cache is ready, filtered searches scan Slack live; afterwards they match locally and the output ends with how long ago the cache was refreshed. A failed refresh keeps the previous cache and retries in 2 minutes. Cached `channels_list` calls cover `public_channel` and `private_channel` (default or explicit); any other `channel_types`, such as `mpim` or `im`, goes to Slack, and the output starts with a note saying the cache does not cover those types and the request scanned Slack live.
+One line per channel with the ID, `#name`, topic, member count, and `[private]`/`[shared]` markers.
 
-Slack's per-method rate limits are tracked per server process: after `rate limited, next attempt allowed in Ns` the method fails immediately for that window without another HTTP request, while other methods stay unaffected. Retries inside a single call still happen when Slack asks for a wait of 10 seconds or less.
+```
+C012AB3CD  #general — Company-wide announcements (128 members)
+C034CD5EF  #random — Watercooler (42 members) [private]
+```
 
-`users_info` and `channels_info` load one exact user or channel by ID through `users.info` and `conversations.info`, respectively, and return the unmodified Slack JSON. IDs come from the output of the corresponding list tool; channel info includes the member count.
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `channel_types` | string | no | `public_channel,private_channel` | Channel types; archived channels are always excluded |
+| `limit` | integer | no | `SLACK_LIST_LIMIT` (50) | Returned lines, not the Slack page size |
+| `filter` | string | no | — | Substring match against the line; see [Filters](#filters) |
+| `filters` | string[] | no | — | Several keywords in one call |
 
-`conversations_history`, `conversations_replies`, and `search_messages` default to `detail=compact`. History and replies return one line per message: `1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready [thread: 2 replies] [👍×3]`; replies add `ROOT` and indentation to preserve thread structure. Text extracted from blocks or attachments is used when the primary text is empty, long text is truncated at 2000 characters (search matches at 400 characters; the full text is available through `conversations_history` with `message_ts`), and non-text content is marked for retrieval with `detail=full`. `detail=full` returns the unmodified Slack response.
+Without a filter, one page of up to `limit` channels is returned and more are reported with `… more channels not shown; use filter to narrow the search`. With a filter, the tool scans up to 50 pages within a 20-second budget, reports an incomplete scan, and prints `No channels matched the filter.` on a miss; a cached list is matched locally (see [Caching](#caching)). Never list all channels: for the whole list or the maximum limit, pass `limit` = `SLACK_LIST_LIMIT` with a filter.
 
-History and replies accept an optional `cursor` and print the next cursor when more messages are available. `conversations_history` also accepts `oldest` and/or `latest` as Unix timestamps such as `1712345678.123456` to read a time range; both bounds are inclusive, the range combines with `limit` and `cursor`, and it cannot be combined with `message_ts`. Search results include the channel ID and name, timestamp, author, and text, preceded by total and page counts and a one-line summary of channels and dates; `page` selects a later result page.
+### channels_info
 
-`message_ts` on history selects one exact channel message and cannot be combined with `cursor`; if the returned timestamp differs or no message is found, the tool reports that the requested message was not found in both detail modes.
+One channel by exact ID, as unmodified Slack JSON: topic, purpose, properties, sharing flags, member count.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `channel_id` | string | yes | Channel ID from `channels_list` |
+
+### conversations_history
+
+One line per message with the timestamp, author, UTC time and text, then the markers that apply: `[edited]`, `[bot]`, `[subtype: …]`, reactions, `[thread: N replies]`, `[files: …]`.
+
+```
+1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready [thumbsup×3] [thread: 2 replies]
+1712345700.222400  U09XYZ123  2024-04-05T19:35:00Z  Build is green [edited] [bot]
+```
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `channel_id` | string | yes | — | Channel ID from `channels_list` |
+| `limit` | integer | no | `SLACK_MESSAGE_LIMIT` (50) | Page size |
+| `cursor` | string | no | — | Continues from the cursor printed by the previous call |
+| `message_ts` | string | no | — | One exact message; excludes `cursor`, `oldest` and `latest` |
+| `oldest` | string | no | — | Start of a time range, Unix timestamp like `1712345678.123456`, inclusive |
+| `latest` | string | no | — | End of a time range, same format, inclusive |
+| `detail` | string | no | `compact` | `compact` or `full`; see [Detail modes](#detail-modes) |
+
+`message_ts` fails instead of returning a nearby older message and prints `Message 1712345678.123456 was not found in channel C012AB3CD.` in both detail modes. `oldest` and/or `latest` read an inclusive time range that combines with `limit` and `cursor` but not with `message_ts`; otherwise `limit` caps the page and more come with `More messages available; pass cursor=…`.
+
+### conversations_replies
+
+The root is marked `ROOT` and replies are indented; each line keeps its own timestamp, author, UTC time and text. A message that is itself a thread root is read by its channel ID and `ts`.
+
+```
+ROOT  1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready
+  ↳   1712345690.000100  U09XYZ123  2024-04-05T19:34:50Z  Shipping it now
+```
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `channel_id` | string | yes | — | Channel ID from `channels_list` |
+| `ts` | string | yes | — | Timestamp of the thread root |
+| `limit` | integer | no | `SLACK_MESSAGE_LIMIT` (50) | Page size |
+| `cursor` | string | no | — | Continues from the cursor printed by the previous call |
+| `detail` | string | no | `compact` | `compact` or `full`; see [Detail modes](#detail-modes) |
+
+### search_messages
+
+The output starts with the total and the paging position, then a page summary, then one line per match:
+
+```
+Total: 12; page 1 of 3
+Summary: 5 on this page; channels C012AB3CD (3), C034CD5EF (2); dates 2024-04-01..2024-04-05
+C012AB3CD  #general  1712345678.123456  U02ABCDEF  2024-04-05T19:34:38Z  Release is ready
+More results available; pass page=2
+```
+
+A match line holds the channel ID and name, timestamp, author, UTC time and text, truncated at 400 characters. Permalinks are not printed: `https://<workspace-host>/archives/<channel ID>/p<ts without the dot>`, for example `https://<workspace-host>/archives/C012AB3CD/p1712345678123456`, with `<workspace-host>` from the `url` field of `auth_test`. Read a match in full with `conversations_history` and `message_ts`, or `conversations_replies` and the root `ts`.
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `query` | string | yes | — | Slack search query |
+| `count` | integer | no | `SLACK_SEARCH_COUNT` (20) | Page size |
+| `page` | integer | no | `1` | Result page, at most `1000` |
+| `detail` | string | no | `compact` | `compact` or `full`; see [Detail modes](#detail-modes) |
+
+### users_list
+
+One line per user with the ID, real name, `@username`, title, and `[bot]`/`[deleted]` markers.
+
+```
+U02ABCDEF  John Doe (@john.doe) — Frontend
+U03GHIJKL  Buildbot (@buildbot) [bot]
+```
+
+Filtering, paging, caching and guidance work as in [`channels_list`](#channels_list); a miss prints `No users matched the filter.`
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `limit` | integer | no | `SLACK_LIST_LIMIT` (50) | Returned lines, not the Slack page size |
+| `filter` | string | no | — | Substring match against the line; see [Filters](#filters) |
+| `filters` | string[] | no | — | Several keywords in one call |
+
+### users_info
+
+One user by exact ID, as unmodified Slack JSON: custom profile fields, avatars, timezone, account flags.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `user_id` | string | yes | User ID from `users_list` |
+
+### Filters
+
+`filter` matches substrings of the formatted line case-insensitively, covering IDs, names, usernames, titles and channel topics. `filters` takes several keywords in one call and returns their union; `filter` and `filters` are merged and deduplicated, so one call replaces several.
+
+### Detail modes
+
+`detail=compact`, the default of the three message tools, keeps one line per message: newlines are escaped as `\n`, text comes from blocks or attachments when the primary text is empty, long text is truncated at 2000 characters (search at 400; `conversations_history` with `message_ts` returns the full text), and non-text content is marked `[non-text content; use detail=full]`. `detail=full` returns the unmodified Slack response.
+
+### Caching
+
+The channel and user lists are cached in memory: both are downloaded in the background at startup and refreshed every `SLACK_DIRECTORY_REFRESH_MINUTES` minutes (30 by default), pausing between pages to stay inside rate limits. Until the cache is ready, filtered searches scan Slack live; afterwards they match locally and the output ends with the cache age. A failed refresh keeps the previous cache and retries in 2 minutes. The cache covers `public_channel` and `private_channel` only: other `channel_types`, such as `mpim` or `im`, go to Slack and the output starts with a note.
+
+### Rate limits
+
+Slack's per-method rate limits are tracked per server process: after `rate limited, next attempt allowed in Ns` the method fails at once for that window without another request, while other methods are unaffected. `conversations.list` and `users.list` allow about 20 requests per minute, so repeating a rate-limited call, or a filter that already returned no matches, gives the same answer. Retries inside a call still happen when Slack asks for a wait of 10 seconds or less.
