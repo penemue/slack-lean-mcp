@@ -45,6 +45,7 @@ internal val SERVER_INSTRUCTIONS = """
     - A call that failed with "rate limited, next attempt allowed in Ns" fails again until N seconds pass; repeating an identical filter returns the same answer.
     - For topic or text questions start with search_messages, which has its own rate limit.
     - channel_types defaults to public_channel,private_channel; public_channel, private_channel, im and mpim are served from the cached lists, and any other type scans Slack live.
+    - For the member list of one channel use channel_members with the channel ID; channels_info returns only the member count.
 """.trimIndent()
 
 private const val TAG = "[$SERVER_NAME] "
@@ -163,6 +164,13 @@ fun main() {
                                 ).joinToString("\n")
                             }
                         }
+                    }
+                    "channel_members" -> {
+                        val detail = messageDetail(request.arguments.str("detail"))
+                        val limit = request.arguments.boundedInt("limit", DEFAULT_LIST_LIMIT, limits.listLimit)
+                        val userLabel: (String) -> String? = { id -> usersCache.entry(id) }
+                        val raw = slack.call(tool.method, params)
+                        renderMessageResponse(detail, raw) { page -> renderChannelMembers(page, limit, userLabel) }
                     }
                     "conversations_history", "conversations_replies", "search_messages" -> {
                         val detail = messageDetail(request.arguments.str("detail"))

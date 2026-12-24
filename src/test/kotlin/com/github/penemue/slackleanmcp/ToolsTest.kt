@@ -36,6 +36,7 @@ class ToolsTest {
     fun `registry contains every public tool exactly once`() {
         val expected = setOf(
             "auth_test",
+            "channel_members",
             "channels_list",
             "channels_info",
             "conversations_history",
@@ -88,6 +89,47 @@ class ToolsTest {
         val args = buildJsonObject { put("user_id", "U02ABCDEF") }
 
         assertEquals(mapOf("user" to "U02ABCDEF"), tool.toParams(args))
+    }
+
+    @Test
+    fun `channel members maps the channel ID and clamps the limit`() {
+        val tool = TOOL_DEFS.single { it.name == "channel_members" }
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("limit", 5000)
+            put("cursor", "  next-page  ")
+        }
+
+        assertEquals(
+            mapOf("channel" to "C012AB3CD", "limit" to "50", "cursor" to "next-page"),
+            tool.toParams(args),
+        )
+    }
+
+    @Test
+    fun `channel members omits the cursor when it is unset or blank`() {
+        val tool = TOOL_DEFS.single { it.name == "channel_members" }
+        val args = buildJsonObject {
+            put("channel_id", "C012AB3CD")
+            put("cursor", "   ")
+        }
+
+        val params = tool.toParams(args)
+
+        assertEquals("50", params["limit"])
+        assertEquals(null, params["cursor"])
+    }
+
+    @Test
+    fun `channel members schema requires the channel and declares paging and detail`() {
+        val schema = TOOL_DEFS.single { it.name == "channel_members" }.schema
+
+        assertEquals(listOf("channel_id"), schema.required)
+        val properties = schema.properties.orEmpty()
+        assertEquals("integer", (properties["limit"] as? JsonObject).str("type"))
+        assertEquals("50", (properties["limit"] as? JsonObject).str("maximum"))
+        assertEquals("string", (properties["cursor"] as? JsonObject).str("type"))
+        assertEquals("compact", (properties["detail"] as? JsonObject).str("default"))
     }
 
     @Test

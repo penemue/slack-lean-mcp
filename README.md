@@ -85,6 +85,7 @@ Every tool is read-only. Output is compact plain text; `detail=full` returns the
 | [`auth_test`](#auth_test) | `auth.test` | Raw JSON |
 | [`channels_list`](#channels_list) | `conversations.list` | One line per channel |
 | [`channels_info`](#channels_info) | `conversations.info` | Raw JSON |
+| [`channel_members`](#channel_members) | `conversations.members` | One line per member |
 | [`conversations_history`](#conversations_history) | `conversations.history` | One line per message |
 | [`conversations_replies`](#conversations_replies) | `conversations.replies` | One line per thread message |
 | [`search_messages`](#search_messages) | `search.messages` | One line per match |
@@ -128,6 +129,24 @@ One channel by exact ID, as unmodified Slack JSON: topic, purpose, properties, s
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `channel_id` | string | yes | Channel ID from `channels_list` |
+
+### channel_members
+
+The members of one channel, one line per member: the user ID and, when the cached user list knows the user, the display label `@username (Real Name)`; otherwise just the ID.
+
+```
+U02ABCDEF  @john.doe (John Doe)
+U09XYZ123  @jane.roe (Jane Roe)
+```
+
+| Argument | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `channel_id` | string | yes | — | Channel ID from `channels_list` |
+| `limit` | integer | no | `SLACK_LIST_LIMIT` (50) | Returned lines, not the Slack page size |
+| `cursor` | string | no | — | Next page, from the cursor printed by the previous call |
+| `detail` | string | no | `compact` | `compact` or `full`; see [Detail modes](#detail-modes) |
+
+Slack returns at most 1000 members per request, so a large channel is read page by page: the output ends with `More members available; pass cursor=…`, and passing that value back continues from there. Members past `limit` are dropped and reported with `… N more members not shown; raise limit to see them`. An empty channel prints `No members found.`, and a Slack error such as `channel_not_found` or `not_in_channel` comes back as an error. `detail=full` returns the unmodified Slack response.
 
 ### conversations_history
 
@@ -231,7 +250,7 @@ One user by exact ID, as unmodified Slack JSON: custom profile fields, avatars, 
 
 ### Detail modes
 
-`detail=compact`, the default of the three message tools, keeps one line per message: newlines are escaped as `\n`, text comes from blocks or attachments when the primary text is empty, long text is truncated at 2000 characters (search at 400; `conversations_history` with `message_ts` returns the full text), and non-text content is marked `[non-text content; use detail=full]`. `detail=full` returns the unmodified Slack response.
+`detail=compact`, the default of the message tools and of `channel_members`, keeps one line per item: newlines are escaped as `\n`, text comes from blocks or attachments when the primary text is empty, long text is truncated at 2000 characters (search at 400; `conversations_history` with `message_ts` returns the full text), and non-text content is marked `[non-text content; use detail=full]`. `detail=full` returns the unmodified Slack response.
 
 ### Caching
 

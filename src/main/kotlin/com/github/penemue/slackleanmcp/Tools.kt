@@ -70,6 +70,19 @@ private fun channelsListDescription(listLimit: Int): String = """
     DMs only when they are needed.
 """.trimIndent()
 
+private fun channelMembersDescription(listLimit: Int): String = """
+    List the members of one channel (conversations.members), one compact line per member.
+    Pass the channel ID from channels_list as channel_id; channels_info returns only the member count.
+    Each line is the user ID followed by @username (Real Name) from the cached user directory, and the plain ID
+    when the cache does not know the user yet.
+    limit caps the returned lines, not the Slack page size, and is capped at $listLimit; larger values are clamped.
+    A large channel is read page by page: the output ends with
+    "More members available; pass cursor=<value>", and the next call continues from there.
+    Use detail=full for the unmodified Slack JSON.
+    conversations.members is rate limited: when a call fails with "rate limited, next attempt allowed in Ns",
+    repeating it sooner is guaranteed to fail.
+""".trimIndent()
+
 private val CHANNELS_INFO_DESCRIPTION = """
     Load one channel's full metadata (conversations.info) by exact channel ID.
     Use channels_list with filter to find channel IDs by name, topic, or ID.
@@ -181,6 +194,24 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
         mapOf(
             "channel" to args.str("channel_id"),
             "include_num_members" to true,
+        )
+    },
+    ToolDef(
+        name = "channel_members",
+        description = channelMembersDescription(limits.listLimit),
+        method = "conversations.members",
+        schema = schema(
+            "channel_id" to stringProperty(),
+            "limit" to integerProperty(DEFAULT_LIST_LIMIT, limits.listLimit),
+            "cursor" to stringProperty(),
+            "detail" to detailProperty(),
+            required = listOf("channel_id"),
+        ),
+    ) { args ->
+        mapOf(
+            "channel" to args.str("channel_id"),
+            "limit" to args.boundedInt("limit", DEFAULT_LIST_LIMIT, limits.listLimit).toString(),
+            "cursor" to args.str("cursor")?.trim()?.takeIf { it.isNotEmpty() },
         )
     },
     ToolDef(
