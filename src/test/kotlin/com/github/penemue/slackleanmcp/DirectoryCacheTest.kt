@@ -93,6 +93,47 @@ class DirectoryCacheTest {
     }
 
     @Test
+    fun `collects lookup entries alongside the lines`() = runBlocking {
+        val cache = DirectoryCache(
+            itemsKey = "members",
+            fetchPage = { cursor ->
+                if (cursor == null) {
+                    membersPage(listOf("U1" to "john"), cursor = "next")
+                } else {
+                    membersPage(listOf("U2" to "jane"))
+                }
+            },
+            format = { it.str("name") ?: "" },
+            entryOf = { user -> user.str("id")?.let { id -> id to (user.str("name") ?: id) } },
+            pagePause = 1.seconds,
+        )
+
+        assertNull(cache.entry("U1"))
+
+        cache.refresh()
+
+        assertEquals(listOf("john", "jane"), cache.snapshot()?.lines)
+        assertEquals("john", cache.entry("U1"))
+        assertEquals("jane", cache.entry("U2"))
+        assertNull(cache.entry("U3"))
+    }
+
+    private fun membersPage(users: List<Pair<String, String>>, cursor: String? = null): JsonObject = buildJsonObject {
+        put(
+            "members",
+            buildJsonArray {
+                users.forEach { (id, name) ->
+                    add(buildJsonObject {
+                        put("id", id)
+                        put("name", name)
+                    })
+                }
+            },
+        )
+        put("response_metadata", buildJsonObject { if (cursor != null) put("next_cursor", cursor) })
+    }
+
+    @Test
     fun `keeps the previous snapshot when a refresh fails`() = runBlocking {
         var fail = false
         val cache = DirectoryCache(

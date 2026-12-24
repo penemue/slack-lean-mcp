@@ -62,3 +62,29 @@ internal fun formatUser(user: JsonObject): String {
         if (user.boolean("deleted")) append(" [deleted]")
     }
 }
+
+/**
+ * Formats a user for one-line references: @username (Real Name), or @username when the real name
+ * is absent or matches the username. Returns null when the user has neither.
+ */
+internal fun userDirectoryLabel(user: JsonObject): String? {
+    val profile = user["profile"] as? JsonObject
+    val name = user.string("name")?.takeIf { it.isNotBlank() }
+    val realName = user.string("real_name")?.takeIf { it.isNotBlank() }
+        ?: profile?.string("real_name")?.takeIf { it.isNotBlank() }
+    return when {
+        name != null && realName != null && realName != name -> "@$name ($realName)"
+        name != null -> "@$name"
+        else -> realName
+    }
+}
+
+/**
+ * Builds the directory cache entry of a user: its ID and the label from [userDirectoryLabel].
+ * Returns null when either is absent.
+ */
+internal fun userLabelEntry(user: JsonObject): Pair<String, String>? {
+    val id = user.string("id")?.takeIf { it.isNotBlank() } ?: return null
+    val label = userDirectoryLabel(user) ?: return null
+    return id to label
+}

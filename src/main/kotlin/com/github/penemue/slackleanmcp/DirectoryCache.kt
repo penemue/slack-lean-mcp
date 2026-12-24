@@ -57,10 +57,15 @@ internal class DirectoryCache(
     private val itemsKey: String,
     private val fetchPage: suspend (cursor: String?) -> JsonObject,
     private val format: (JsonObject) -> String,
+    private val entryOf: (JsonObject) -> Pair<String, String>? = { null },
     private val pagePause: Duration = DIRECTORY_PAGE_PAUSE,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
-    internal data class Snapshot(val lines: List<String>, val builtAtMillis: Long)
+    internal data class Snapshot(
+        val lines: List<String>,
+        val builtAtMillis: Long,
+        val entries: Map<String, String> = emptyMap(),
+    )
 
     @Volatile
     private var current: Snapshot? = null
@@ -69,20 +74,29 @@ internal class DirectoryCache(
     fun snapshot(): Snapshot? = current
 
     /**
+     * Looks up an entry of the last published snapshot by its key.
+     */
+    fun entry(key: String): String? = current?.entries?.get(key)
+
+    /**
      * Reads every page with a pause between requests and replaces the snapshot only after the last page arrives,
      * so a rate limit or network failure keeps the previous snapshot.
      */
     suspend fun refresh() {
         refreshMutex.withLock {
             val lines = mutableListOf<String>()
+            val entries = mutableMapOf<String, String>()
             var cursor: String? = null
             while (true) {
                 val page = fetchPage(cursor)
-                page.objects(itemsKey).mapTo(lines) { format(it) }
+                for (item in page.objects(itemsKey)) {
+                    lines += format(item)
+                    entryOf(item)?.let { (key, value) -> entries[key] = value }
+                }
                 cursor = page.nextCursor() ?: break
                 delay(pagePause)
             }
-            current = Snapshot(lines, nowMillis())
+            current = Snapshot(lines, nowMillis(), entries)
         }
     }
 }

@@ -163,6 +163,25 @@ class UsersListTest {
         assertEquals("No users matched the filter.", result)
     }
 
+    @Test
+    fun `directory labels combine the username with the real name`() {
+        assertEquals("@john.doe (John Doe)", userDirectoryLabel(user("U1", name = "john.doe", realName = "John Doe")))
+        assertEquals("@john", userDirectoryLabel(user("U2", name = "john", realName = "john")))
+        assertEquals("@jane", userDirectoryLabel(user("U3", name = "jane")))
+        assertEquals("Only Real", userDirectoryLabel(user("U4", realName = "Only Real")))
+        assertEquals(null, userDirectoryLabel(user("U5")))
+    }
+
+    @Test
+    fun `directory entries pair the user ID with its label`() {
+        assertEquals(
+            "U02ABCDEF" to "@john.doe (John Doe)",
+            userLabelEntry(user("U02ABCDEF", name = "john.doe", realName = "John Doe")),
+        )
+        assertEquals(null, userLabelEntry(user("U1")))
+        assertEquals(null, userLabelEntry(buildJsonObject { put("name", "nameless") }))
+    }
+
     private fun render(page: JsonObject, limit: Int = 200, filter: String? = null): String = runBlocking {
         renderUsersList(limit = limit, filter = filter) { page }
     }

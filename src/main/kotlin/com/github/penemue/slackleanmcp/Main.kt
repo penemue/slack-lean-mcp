@@ -69,12 +69,13 @@ fun main() {
     val channelsCache = DirectoryCache(
         itemsKey = "channels",
         fetchPage = { cursor -> fetchDirectoryPage(slack, "conversations.list", channelPageParams(cursor)) },
-        format = ::formatChannel,
+        format = { channel -> formatChannel(channel) },
     )
     val usersCache = DirectoryCache(
         itemsKey = "members",
         fetchPage = { cursor -> fetchDirectoryPage(slack, "users.list", mapOf("limit" to SLACK_PAGE_LIMIT, "cursor" to cursor)) },
         format = ::formatUser,
+        entryOf = ::userLabelEntry,
     )
 
     val limits = toolLimits(System.getenv()::get)
@@ -128,6 +129,7 @@ fun main() {
                                         filter = filter,
                                         scanBudget = FILTER_SCAN_TIME_BUDGET,
                                         filters = filters,
+                                        userLabel = { id -> usersCache.entry(id) },
                                         fetchPage = fetchPage,
                                     ),
                                     liveScanNote(channelTypes),

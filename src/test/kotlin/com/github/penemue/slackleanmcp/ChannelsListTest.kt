@@ -238,8 +238,62 @@ class ChannelsListTest {
         assertEquals("No channels found.", render(page()))
     }
 
-    private fun render(page: JsonObject, limit: Int = 200, filter: String? = null): String = runBlocking {
-        renderChannelsList(limit = limit, filter = filter) { page }
+    @Test
+    fun `direct messages print the peer from the cached user labels`() {
+        val labels = { id: String -> if (id == "U02ABCDEF") "@john.doe (John Doe)" else null }
+        val page = page(directMessage("D012AB3CD", peer = "U02ABCDEF"))
+
+        assertEquals("D012AB3CD  @john.doe (John Doe)", render(page, userLabel = labels))
+        assertEquals("D012AB3CD  @john.doe (John Doe)", render(page, filter = "JOHN", userLabel = labels))
+    }
+
+    @Test
+    fun `direct messages fall back to the peer ID without a cached label`() {
+        val page = page(directMessage("D012AB3CD", peer = "U02ABCDEF"))
+
+        assertEquals("D012AB3CD  U02ABCDEF", render(page))
+        assertEquals(
+            "D012AB3CD  U02ABCDEF",
+            render(page, userLabel = { id -> if (id == "U07OTHER") "@other" else null }),
+        )
+    }
+
+    @Test
+    fun `group messages print their name without a hash`() {
+        val result = render(page(
+            groupMessage(
+                id = "G098ZY765",
+                name = "mpdm-alice--bob-1",
+                topic = "Group messaging with: @alice @bob",
+                numMembers = 3,
+                isMember = true,
+            ),
+        ))
+
+        assertEquals(
+            "G098ZY765  mpdm-alice--bob-1 — Group messaging with: @alice @bob (3 members) [private] [member]",
+            result,
+        )
+    }
+
+    @Test
+    fun `marks conversations the signed-in user belongs to`() {
+        val result = render(page(
+            channel("C1", name = "general", isMember = true),
+            channel("C2", name = "random"),
+            directMessage("D1", peer = "U02ABCDEF", isMember = true),
+        ))
+
+        assertEquals("C1  #general [member]\nC2  #random\nD1  U02ABCDEF [member]", result)
+    }
+
+    private fun render(
+        page: JsonObject,
+        limit: Int = 200,
+        filter: String? = null,
+        userLabel: (String) -> String? = { null },
+    ): String = runBlocking {
+        renderChannelsList(limit = limit, filter = filter, userLabel = userLabel) { page }
     }
 
     private fun page(vararg channels: JsonObject, nextCursor: String? = null): JsonObject = buildJsonObject {
@@ -257,6 +311,7 @@ class ChannelsListTest {
         isPrivate: Boolean = false,
         isShared: Boolean = false,
         isExtShared: Boolean = false,
+        isMember: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("id", id)
         name?.let { put("name", it) }
@@ -265,5 +320,29 @@ class ChannelsListTest {
         if (isPrivate) put("is_private", true)
         if (isShared) put("is_shared", true)
         if (isExtShared) put("is_ext_shared", true)
+        if (isMember) put("is_member", true)
+    }
+
+    private fun directMessage(id: String, peer: String?, isMember: Boolean = false): JsonObject = buildJsonObject {
+        put("id", id)
+        put("is_im", true)
+        peer?.let { put("user", it) }
+        if (isMember) put("is_member", true)
+    }
+
+    private fun groupMessage(
+        id: String,
+        name: String,
+        topic: String? = null,
+        numMembers: Int? = null,
+        isMember: Boolean = false,
+    ): JsonObject = buildJsonObject {
+        put("id", id)
+        put("name", name)
+        put("is_mpim", true)
+        put("is_private", true)
+        topic?.let { put("topic", buildJsonObject { put("value", it) }) }
+        numMembers?.let { put("num_members", it) }
+        if (isMember) put("is_member", true)
     }
 }

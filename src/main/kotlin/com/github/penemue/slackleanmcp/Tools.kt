@@ -42,7 +42,9 @@ private val AUTH_TEST_DESCRIPTION = """
 
 private fun channelsListDescription(listLimit: Int): String = """
     List workspace channels (conversations.list), one compact line per channel.
-    Each line includes the channel ID, name, topic when present, member count, and private/shared markers.
+    Each line includes the channel ID, name, topic when present, member count, and private/shared/member markers.
+    A direct message line prints its peer as @username (Real Name) instead of a #name, resolved from the cached user
+    list and falling back to the peer user ID; a group message prints its own mpdm- name without a hash.
     To find a channel by ID, pass its ID as filter; filter also matches names and topics case-insensitively.
     To search several keywords at once, pass them in filters (an array of strings): one call returns the union
     of matches, so batch synonyms there instead of calling the tool once per keyword.

@@ -99,11 +99,13 @@ Limits default to and are capped by `SLACK_LIST_LIMIT` (channel and user lists),
 
 ### channels_list
 
-One line per channel with the ID, `#name`, topic, member count, and `[private]`/`[shared]` markers.
+One line per channel with the ID, `#name`, topic, member count, and `[private]`/`[shared]`/`[member]` markers; `[member]` marks a conversation the signed-in user belongs to. A direct message (`im`) prints the peer instead of a name as `@username (Real Name)`, or just the user ID when the cached user list does not know it; a group message (`mpim`) prints its own `mpdm-` name without `#`.
 
 ```
 C012AB3CD  #general — Company-wide announcements (128 members)
-C034CD5EF  #random — Watercooler (42 members) [private]
+C034CD5EF  #random — Watercooler (42 members) [private] [member]
+D012AB3CD  @john.doe (John Doe) [member]
+G098ZY765  mpdm-alice--bob-1 — Group messaging with: @alice @bob (3 members) [private] [member]
 ```
 
 | Argument | Type | Required | Default | Description |

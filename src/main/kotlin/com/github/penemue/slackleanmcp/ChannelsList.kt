@@ -21,14 +21,16 @@ import kotlinx.serialization.json.intOrNull
 import kotlin.time.Duration
 
 /**
- * Formats one line per channel: id, #name, optional topic, optional member count,
- * and private/shared markers.
+ * Formats one line per channel: id, #name, optional topic, optional member count, and the
+ * private, shared and member markers. A direct message prints its peer instead of a name, resolved
+ * through [userLabel] and falling back to the peer ID; a group message prints its own name.
  */
 internal suspend fun renderChannelsList(
     limit: Int,
     filter: String?,
     scanBudget: Duration? = null,
     filters: List<String> = emptyList(),
+    userLabel: (String) -> String? = { null },
     fetchPage: suspend (cursor: String?) -> JsonObject,
 ): String = renderPagedList(
     limit = limit,
@@ -36,17 +38,24 @@ internal suspend fun renderChannelsList(
     noun = "channels",
     filters = filters,
     itemsKey = "channels",
-    format = ::formatChannel,
+    format = { channel -> formatChannel(channel, userLabel) },
     fetchPage = fetchPage,
     scanBudget = scanBudget,
 )
 
-internal fun formatChannel(channel: JsonObject): String {
+/**
+ * Formats a channel object, treating one without a name as a direct message.
+ * [userLabel] resolves a user ID to its display label and is called for direct messages only.
+ */
+internal fun formatChannel(channel: JsonObject, userLabel: (String) -> String? = { null }): String {
+    val id = channel.string("id").orEmpty()
+    if (isDirectMessage(channel)) return formatDirectMessage(id, channel, userLabel)
     val topic = (channel["topic"] as? JsonObject)?.string("value")?.takeIf { it.isNotBlank() }
     val members = (channel["num_members"] as? JsonPrimitive)?.intOrNull
     return buildString {
-        append(channel.string("id").orEmpty())
-        append("  #")
+        append(id)
+        append("  ")
+        if (!channel.boolean("is_mpim")) append('#')
         append(channel.string("name").orEmpty())
         if (topic != null) {
             append(" — ")
@@ -59,5 +68,20 @@ internal fun formatChannel(channel: JsonObject): String {
         }
         if (channel.boolean("is_private")) append(" [private]")
         if (channel.boolean("is_shared") || channel.boolean("is_ext_shared")) append(" [shared]")
+        if (channel.boolean("is_member")) append(" [member]")
     }
 }
+
+private fun isDirectMessage(channel: JsonObject): Boolean =
+    channel.boolean("is_im") ||
+        (channel.string("name").isNullOrBlank() && !channel.string("user").isNullOrBlank())
+
+private fun formatDirectMessage(id: String, channel: JsonObject, userLabel: (String) -> String?): String =
+    buildString {
+        append(id)
+        channel.string("user")?.takeIf { it.isNotBlank() }?.let { peer ->
+            append("  ")
+            append(userLabel(peer) ?: peer)
+        }
+        if (channel.boolean("is_member")) append(" [member]")
+    }
