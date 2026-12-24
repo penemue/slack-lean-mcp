@@ -71,7 +71,7 @@ The `SLACK_XOXC_TOKEN` and `SLACK_COOKIE` pair is a fallback, used when automati
 | `SLACK_CHROME_PROFILE` | No | `~/.slack-lean-mcp` | Path to the dedicated persistent Chrome profile |
 | `SLACK_XOXC_TOKEN` | Fallback only | — | Explicit `xoxc` token; must be set together with `SLACK_COOKIE` |
 | `SLACK_COOKIE` | Fallback only | — | Explicit Slack cookies; must be set together with `SLACK_XOXC_TOKEN` |
-| `SLACK_DIRECTORY_REFRESH_MINUTES` | No | `30` | How often the cached channel and user lists are rebuilt, in minutes |
+| `SLACK_DIRECTORY_REFRESH_MINUTES` | No | `30` | How often the cached channel, direct message and user lists are rebuilt, in minutes |
 | `SLACK_LIST_LIMIT` | No | `50` | Maximum `limit` for `channels_list` and `users_list`; also the default `limit` |
 | `SLACK_MESSAGE_LIMIT` | No | `50` | Maximum `limit` for `conversations_history` and `conversations_replies` |
 | `SLACK_SEARCH_COUNT` | No | `20` | Maximum `count` for `search_messages` |
@@ -115,7 +115,7 @@ G098ZY765  mpdm-alice--bob-1 — Group messaging with: @alice @bob (3 members) [
 | `filter` | string | no | — | Substring match against the line; see [Filters](#filters) |
 | `filters` | string[] | no | — | Several keywords in one call |
 
-Without a filter, one page of up to `limit` channels is returned and more are reported with `… more channels not shown; use filter to narrow the search`. With a filter, the tool scans up to 50 pages within a 20-second budget, reports an incomplete scan, and prints `No channels matched the filter.` on a miss; a cached list is matched locally (see [Caching](#caching)). Never list all channels: for the whole list or the maximum limit, pass `limit` = `SLACK_LIST_LIMIT` with a filter.
+Without a filter, one page of up to `limit` channels is returned and more are reported with `… more channels not shown; use filter to narrow the search`. With a filter, the tool scans up to 50 pages within a 20-second budget, reports an incomplete scan, and prints `No channels matched the filter.` on a miss; a cached list is matched locally (see [Caching](#caching)). `public_channel` and `private_channel` come from the cached channel list, `im` and `mpim` from the cached direct message list, and a request spanning both lists prints the channels first and the direct and group messages after them; any other `channel_types` value scans Slack live and ends with a note. Never list all channels: for the whole list or the maximum limit, pass `limit` = `SLACK_LIST_LIMIT` with a filter.
 
 ### channels_info
 
@@ -230,7 +230,7 @@ One user by exact ID, as unmodified Slack JSON: custom profile fields, avatars, 
 
 ### Caching
 
-The channel and user lists are cached in memory: both are downloaded in the background at startup and refreshed every `SLACK_DIRECTORY_REFRESH_MINUTES` minutes (30 by default), pausing between pages to stay inside rate limits. Until the cache is ready, filtered searches scan Slack live; afterwards they match locally and the output ends with the cache age. A failed refresh keeps the previous cache and retries in 2 minutes. The cache covers `public_channel` and `private_channel` only: other `channel_types`, such as `mpim` or `im`, go to Slack and the output starts with a note.
+The channel, direct message and user lists are cached in memory: all three are downloaded in the background at startup and refreshed every `SLACK_DIRECTORY_REFRESH_MINUTES` minutes (30 by default), pausing between pages to stay inside rate limits. Until the cache is ready, filtered searches scan Slack live; afterwards they match locally and the output ends with the cache age. A failed refresh keeps the previous cache and retries in 2 minutes. The caches cover `public_channel`, `private_channel`, `im` and `mpim`: a request spanning the channel and the direct message lists merges both, printing the channels first and the age of the oldest of the two, while any other `channel_types` value goes to Slack and the output ends with a note.
 
 ### Rate limits
 

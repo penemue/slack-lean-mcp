@@ -145,13 +145,26 @@ class ToolsTest {
     }
 
     @Test
-    fun `cache covers only public and private channel types`() {
+    fun `cache covers public, private, direct and group message channel types`() {
         assertEquals(true, channelTypesCoveredByCache(null))
         assertEquals(true, channelTypesCoveredByCache("public_channel,private_channel"))
         assertEquals(true, channelTypesCoveredByCache(" private_channel , public_channel "))
         assertEquals(true, channelTypesCoveredByCache("public_channel"))
-        assertEquals(false, channelTypesCoveredByCache("public_channel,private_channel,mpim,im"))
-        assertEquals(false, channelTypesCoveredByCache("mpim"))
+        assertEquals(true, channelTypesCoveredByCache("im,mpim"))
+        assertEquals(true, channelTypesCoveredByCache("public_channel,private_channel,mpim,im"))
+        assertEquals(false, channelTypesCoveredByCache("mpim,archive"))
+    }
+
+    @Test
+    fun `channel types map to the cache groups that serve them in output order`() {
+        assertEquals(setOf(ChannelCacheGroup.CHANNELS), channelCacheGroups(null))
+        assertEquals(setOf(ChannelCacheGroup.CHANNELS), channelCacheGroups("public_channel"))
+        assertEquals(setOf(ChannelCacheGroup.DIRECT_MESSAGES), channelCacheGroups("im"))
+        assertEquals(
+            listOf(ChannelCacheGroup.CHANNELS, ChannelCacheGroup.DIRECT_MESSAGES),
+            channelCacheGroups("im,mpim,public_channel,private_channel")?.toList(),
+        )
+        assertEquals(null, channelCacheGroups("group"))
     }
 
     @Test
@@ -192,7 +205,8 @@ class ToolsTest {
     fun `live scan note explains the cached channel types`() {
         assertEquals(null, liveScanNote(null))
         assertEquals(null, liveScanNote("public_channel,private_channel"))
-        assertEquals(CHANNEL_TYPES_LIVE_SCAN_NOTE, liveScanNote("public_channel,private_channel,mpim,im"))
+        assertEquals(null, liveScanNote("public_channel,private_channel,mpim,im"))
+        assertEquals(CHANNEL_TYPES_LIVE_SCAN_NOTE, liveScanNote("public_channel,group"))
     }
 
     @Test

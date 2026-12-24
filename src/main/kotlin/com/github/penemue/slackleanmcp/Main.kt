@@ -44,7 +44,7 @@ internal val SERVER_INSTRUCTIONS = """
     - Find channels or users with channels_list / users_list plus filter, one call per keyword; never try to list everything, limit is capped at 50.
     - A call that failed with "rate limited, next attempt allowed in Ns" fails again until N seconds pass; repeating an identical filter returns the same answer.
     - For topic or text questions start with search_messages, which has its own rate limit.
-    - channel_types defaults to public_channel,private_channel; adding mpim or im bypasses the cached channel list and scans Slack live.
+    - channel_types defaults to public_channel,private_channel; public_channel, private_channel, im and mpim are served from the cached lists, and any other type scans Slack live.
 """.trimIndent()
 
 private const val TAG = "[$SERVER_NAME] "
@@ -68,7 +68,9 @@ fun main() {
     val slack = SlackClient(credentialsProvider = credentialsProvider, apiHost = workspaceHost)
     val channelsCache = DirectoryCache(
         itemsKey = "channels",
-        fetchPage = { cursor -> fetchDirectoryPage(slack, "conversations.list", channelPageParams(cursor)) },
+        fetchPage = { cursor ->
+            fetchDirectoryPage(slack, "conversations.list", channelPageParams(DEFAULT_CHANNEL_TYPES, cursor))
+        },
         format = { channel -> formatChannel(channel) },
     )
     val usersCache = DirectoryCache(
@@ -76,6 +78,13 @@ fun main() {
         fetchPage = { cursor -> fetchDirectoryPage(slack, "users.list", mapOf("limit" to SLACK_PAGE_LIMIT, "cursor" to cursor)) },
         format = ::formatUser,
         entryOf = ::userLabelEntry,
+    )
+    val directMessagesCache = DirectoryCache(
+        itemsKey = "channels",
+        fetchPage = { cursor ->
+            fetchDirectoryPage(slack, "conversations.list", channelPageParams(DIRECT_MESSAGE_CHANNEL_TYPES, cursor))
+        },
+        format = { channel -> formatChannel(channel) { id -> usersCache.entry(id) } },
     )
 
     val limits = toolLimits(System.getenv()::get)
@@ -99,7 +108,13 @@ fun main() {
                         val filters = request.arguments.filters()
                         val isUsers = tool.name == "users_list"
                         val channelTypes = request.arguments.str("channel_types")?.trim()?.takeIf { it.isNotEmpty() }
-                        val snapshot = directorySnapshot(channelTypes, channelsCache, usersCache, isUsers)
+                        val snapshot = directorySnapshot(
+                            channelTypes = channelTypes,
+                            channelsCache = channelsCache,
+                            directMessagesCache = directMessagesCache,
+                            usersCache = usersCache,
+                            isUsers = isUsers,
+                        )
                         if (snapshot != null) {
                             renderCachedList(
                                 lines = snapshot.lines,
@@ -188,7 +203,7 @@ fun main() {
             log("stdio server ready for $workspaceHost")
             val refreshInterval = directoryRefreshInterval(System.getenv(DIRECTORY_REFRESH_ENV))
             val directories = refreshDirectories(
-                caches = listOf(channelsCache, usersCache),
+                caches = listOf(channelsCache, usersCache, directMessagesCache),
                 log = ::log,
                 refreshInterval = refreshInterval,
             )
@@ -202,26 +217,43 @@ private suspend fun fetchDirectoryPage(slack: SlackClient, method: String, param
     Json.parseToJsonElement(slack.callCached(method, params)) as JsonObject
 
 
-private fun channelPageParams(cursor: String?): Map<String, Any?> = mapOf(
-    "types" to DEFAULT_CHANNEL_TYPES,
+private fun channelPageParams(types: String, cursor: String?): Map<String, Any?> = mapOf(
+    "types" to types,
     "limit" to SLACK_PAGE_LIMIT,
     "exclude_archived" to true,
     "cursor" to cursor,
 )
 
 /**
- * Returns the cached directory snapshot when it can serve the request: the cached channel list covers
- * public and private channels only.
+ * Returns the cached channel snapshots that can serve the request, in output order, or null when the request has to
+ * be served by a live Slack scan: some channel type is covered by no cache, or a needed snapshot is not built yet.
+ */
+private fun channelSnapshots(
+    channelTypes: String?,
+    channelsCache: DirectoryCache,
+    directMessagesCache: DirectoryCache,
+): List<DirectoryCache.Snapshot>? {
+    val groups = channelCacheGroups(channelTypes) ?: return null
+    val snapshots = mutableListOf<DirectoryCache.Snapshot>()
+    if (ChannelCacheGroup.CHANNELS in groups) snapshots += channelsCache.snapshot() ?: return null
+    if (ChannelCacheGroup.DIRECT_MESSAGES in groups) snapshots += directMessagesCache.snapshot() ?: return null
+    return snapshots
+}
+
+/**
+ * Returns the cached directory snapshot when the caches can serve the request. A channel request spanning both the
+ * channel and the direct message caches is merged, with channels first and the oldest snapshot age.
  */
 private fun directorySnapshot(
     channelTypes: String?,
     channelsCache: DirectoryCache,
+    directMessagesCache: DirectoryCache,
     usersCache: DirectoryCache,
     isUsers: Boolean,
 ): DirectoryCache.Snapshot? {
     if (isUsers) return usersCache.snapshot()
-    if (!channelTypesCoveredByCache(channelTypes)) return null
-    return channelsCache.snapshot()
+    val snapshots = channelSnapshots(channelTypes, channelsCache, directMessagesCache) ?: return null
+    return mergeSnapshots(snapshots)
 }
 
 internal fun slackWorkspaceHost(value: String?): String {

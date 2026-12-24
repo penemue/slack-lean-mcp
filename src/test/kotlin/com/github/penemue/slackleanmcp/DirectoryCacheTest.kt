@@ -222,6 +222,29 @@ class DirectoryCacheTest {
     }
 
     @Test
+    fun `merged snapshots keep the snapshot order and report the oldest build time`() {
+        val channels = DirectoryCache.Snapshot(listOf("#general"), builtAtMillis = 5_000)
+        val directMessages = DirectoryCache.Snapshot(listOf("D012AB3CD  @john.doe"), builtAtMillis = 1_000)
+
+        val merged = mergeSnapshots(listOf(channels, directMessages))
+
+        assertEquals(listOf("#general", "D012AB3CD  @john.doe"), merged.lines)
+        assertEquals(1_000, merged.builtAtMillis)
+    }
+
+    @Test
+    fun `merging one snapshot returns it unchanged`() {
+        val snapshot = DirectoryCache.Snapshot(listOf("#general"), builtAtMillis = 5_000)
+
+        assertEquals(snapshot, mergeSnapshots(listOf(snapshot)))
+    }
+
+    @Test
+    fun `merging no snapshots is rejected`() {
+        assertFailsWith<IllegalArgumentException> { mergeSnapshots(emptyList()) }
+    }
+
+    @Test
     fun `background refresh skips ticks without a cached session and never starts sign-in`() {
         var signIns = 0
         val provider = object : SlackCredentialsProvider {

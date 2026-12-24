@@ -102,6 +102,20 @@ internal class DirectoryCache(
 }
 
 /**
+ * Merges snapshots taken from several caches into one list, keeping the snapshot order and reporting the oldest
+ * build time so the age printed to the caller never understates how old the data is.
+ */
+internal fun mergeSnapshots(snapshots: List<DirectoryCache.Snapshot>): DirectoryCache.Snapshot {
+    require(snapshots.isNotEmpty()) { "at least one snapshot is required" }
+    val single = snapshots.singleOrNull()
+    if (single != null) return single
+    return DirectoryCache.Snapshot(
+        lines = snapshots.flatMap { it.lines },
+        builtAtMillis = snapshots.minOf { it.builtAtMillis },
+    )
+}
+
+/**
  * Builds the directory caches at once and then refreshes them on the interval, retrying sooner after a failure.
  * A failed refresh is logged and leaves the previous snapshot in place. A tick without a cached Slack session
  * is skipped and waits for the regular interval instead of the retry delay.

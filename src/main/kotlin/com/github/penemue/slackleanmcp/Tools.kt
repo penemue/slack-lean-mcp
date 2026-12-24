@@ -53,12 +53,15 @@ private fun channelsListDescription(listLimit: Int): String = """
     Never list all channels: pass filter, one call per keyword. If asked for "the maximum limit" or "the whole list", use limit=$listLimit with filter instead.
     Without filter, returns one page of up to limit channels and reports when more are available.
     With filter, scans up to 50 pages until limit matches are found, channels are exhausted, or the 20-second scan budget runs out.
-    Once the background channel list is cached, filter runs locally against it without Slack requests and the output ends with the cache age; until then the tool scans Slack live.
+    Once the background channel and direct message lists are cached, filter runs locally against them without Slack requests and the output ends with the age of the oldest cache used; until then the tool scans Slack live.
     conversations.list is rate limited (about 20 requests per minute): when a call fails with
     "rate limited, next attempt allowed in Ns", repeating it sooner is guaranteed to fail, and repeating a filter
     that already returned "No channels matched the filter." returns the same answer.
     channel_types defaults to public_channel,private_channel and archived channels are excluded.
-    Adding mpim or im bypasses the cached channel list and scans Slack live, and the output ends with a note; ask for them only when DMs are needed.
+    public_channel and private_channel come from the cached channel list, im and mpim from the cached direct message
+    list; a request spanning both returns the channels first and the direct and group messages after them.
+    Any other channel_types value bypasses the caches and scans Slack live, and the output ends with a note; ask for
+    DMs only when they are needed.
 """.trimIndent()
 
 private val CHANNELS_INFO_DESCRIPTION = """
@@ -279,7 +282,22 @@ internal val TOOL_DEFS: List<ToolDef> = toolDefs(ToolLimits())
 
 internal const val DEFAULT_CHANNEL_TYPES = "public_channel,private_channel"
 
-private val CACHED_CHANNEL_TYPES: Set<String> = DEFAULT_CHANNEL_TYPES.split(',').toSet()
+internal const val DIRECT_MESSAGE_CHANNEL_TYPES = "im,mpim"
+
+/**
+ * Channel type groups, one per directory cache that can serve channels_list.
+ */
+internal enum class ChannelCacheGroup(val types: List<String>) {
+    /**
+     * Public and private channels served by the cached channel list.
+     */
+    CHANNELS(DEFAULT_CHANNEL_TYPES.split(',')),
+
+    /**
+     * Direct and group messages served by the cached direct message list.
+     */
+    DIRECT_MESSAGES(DIRECT_MESSAGE_CHANNEL_TYPES.split(',')),
+}
 
 /**
  * Largest page Slack returns for conversations.list and users.list; scans and directory refreshes share it.
@@ -362,15 +380,29 @@ private fun timestampArg(args: JsonObject?, key: String): String? {
 }
 
 /**
- * Tells whether the cached channel list (public and private channels) can serve the requested channel types.
+ * Splits a channel_types value into its non-empty entries, keeping the requested order.
  */
-internal fun channelTypesCoveredByCache(channelTypes: String?): Boolean {
-    val requested = channelTypes?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-    return requested.isEmpty() || requested.all { it in CACHED_CHANNEL_TYPES }
+internal fun requestedChannelTypes(channelTypes: String?): List<String> =
+    channelTypes?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+
+/**
+ * Returns the cache groups that cover every requested channel type, ordered from channels to direct messages, or
+ * null when a requested type is covered by no cache and the request has to be served by a live Slack scan.
+ * An absent or blank channel_types value defaults to the public and private channel types.
+ */
+internal fun channelCacheGroups(channelTypes: String?): Set<ChannelCacheGroup>? {
+    val requested = requestedChannelTypes(channelTypes).ifEmpty { ChannelCacheGroup.CHANNELS.types }
+    if (requested.any { type -> ChannelCacheGroup.entries.none { type in it.types } }) return null
+    return ChannelCacheGroup.entries.filter { group -> requested.any { it in group.types } }.toSet()
 }
 
+/**
+ * Tells whether the cached directory lists can serve every requested channel type.
+ */
+internal fun channelTypesCoveredByCache(channelTypes: String?): Boolean = channelCacheGroups(channelTypes) != null
+
 internal const val CHANNEL_TYPES_LIVE_SCAN_NOTE =
-    "Note: the cached channel list covers public_channel and private_channel only, so channel_types outside that set are fetched by a live Slack scan."
+    "Note: the cached channel lists cover public_channel, private_channel, im and mpim, so any other channel_types value is fetched by a live Slack scan."
 
 /**
  * Returns the note to append after a live channel scan when the cache cannot serve the requested channel types.
