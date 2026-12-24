@@ -99,6 +99,8 @@ private val SEARCH_MESSAGES_DESCRIPTION = """
     For a channel message, pass the returned channel ID and ts to conversations_history as message_ts.
     For a thread, pass its channel ID and root ts to conversations_replies.
     count controls page size; page selects a result page, and the output reports total and paging position.
+    Results are ordered by relevance by default; pass sort=ts to order them by time, with sort_dir=desc for newest first
+    (the default direction) and sort_dir=asc for oldest first. sort_dir is rejected unless sort=ts is passed.
     An Authors line after the matches, before the next-page hint, maps the author IDs on the page to names from the cached user directory.
     Use detail=full for the unmodified Slack JSON.
 """.trimIndent()
@@ -221,18 +223,25 @@ internal fun toolDefs(limits: ToolLimits): List<ToolDef> = listOf(
         name = "search_messages",
         description = SEARCH_MESSAGES_DESCRIPTION,
         method = "search.messages",
-    schema = schema(
+        schema = schema(
             "query" to stringProperty(),
-"count" to integerProperty(DEFAULT_SEARCH_COUNT, limits.searchCount),
-"page" to integerProperty(1, 1000),
+            "count" to integerProperty(DEFAULT_SEARCH_COUNT, limits.searchCount),
+            "page" to integerProperty(1, 1000),
+            "sort" to enumProperty("score", "ts"),
+            "sort_dir" to enumProperty("asc", "desc"),
             "detail" to detailProperty(),
             required = listOf("query"),
         ),
     ) { args ->
+        val sort = enumArg(args.str("sort"), SEARCH_SORTS, "sort must be 'score' or 'ts'")
+        val sortDir = enumArg(args.str("sort_dir"), SEARCH_SORT_DIRECTIONS, "sort_dir must be 'asc' or 'desc'")
+        require(sortDir == null || sort == "ts") { "sort_dir requires sort=ts" }
         mapOf(
             "query" to args.str("query"),
             "count" to args.boundedInt("count", DEFAULT_SEARCH_COUNT, limits.searchCount).toString(),
             "page" to (args.str("page") ?: "1"),
+            "sort" to sort,
+            "sort_dir" to sortDir,
         )
     },
     ToolDef(
@@ -319,6 +328,19 @@ private fun envLimit(env: (String) -> String?, name: String, default: Int): Int 
 internal fun JsonObject?.boundedInt(key: String, default: Int, maximum: Int): Int =
     (str(key)?.toIntOrNull() ?: default).coerceIn(1, maximum)
 
+private val SEARCH_SORTS = setOf("score", "ts")
+private val SEARCH_SORT_DIRECTIONS = setOf("asc", "desc")
+
+/**
+ * Reads an optional argument whose value must be one of [allowed], rejecting any other value with [message].
+ * An absent or blank value is unset, so the parameter is not sent and Slack's default applies.
+ */
+private fun enumArg(value: String?, allowed: Set<String>, message: String): String? {
+    val normalized = value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+    require(normalized in allowed) { message }
+    return normalized
+}
+
 private val TIMESTAMP_PATTERN = Regex("""\d+(\.\d+)?""")
 
 /**
@@ -395,6 +417,11 @@ private fun detailProperty(): JsonObject = buildJsonObject {
 private fun filtersProperty(): JsonObject = buildJsonObject {
     put("type", "array")
     put("items", buildJsonObject { put("type", "string") })
+}
+
+private fun enumProperty(vararg values: String): JsonObject = buildJsonObject {
+    put("type", "string")
+    put("enum", buildJsonArray { values.forEach { add(JsonPrimitive(it)) } })
 }
 
 private fun stringProperty(default: String? = null): JsonObject = buildJsonObject {

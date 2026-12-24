@@ -180,11 +180,15 @@ More results available; pass page=2
 
 A match line holds the channel ID and name, timestamp, author, UTC time and text, truncated at 400 characters. Permalinks are not printed: `https://<workspace-host>/archives/<channel ID>/p<ts without the dot>`, for example `https://<workspace-host>/archives/C012AB3CD/p1712345678123456`, with `<workspace-host>` from the `url` field of `auth_test`. Read a match in full with `conversations_history` and `message_ts`, or `conversations_replies` and the root `ts`. An `Authors:` line follows the matches and precedes the next-page hint.
 
+Results are ordered by relevance by default. Passing `sort=ts` orders them by time, with `sort_dir=desc` (the default direction) putting the newest matches first and `sort_dir=asc` the oldest. `sort_dir` is rejected unless `sort=ts` is passed, and both arguments are omitted from the request when unset, leaving Slack's default order in place.
+
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `query` | string | yes | — | Slack search query |
 | `count` | integer | no | `SLACK_SEARCH_COUNT` (20) | Page size |
 | `page` | integer | no | `1` | Result page, at most `1000` |
+| `sort` | string | no | — | `score` (relevance) or `ts` (time); omitted means Slack's default order |
+| `sort_dir` | string | no | — | `asc` or `desc`; requires `sort=ts` |
 | `detail` | string | no | `compact` | `compact` or `full`; see [Detail modes](#detail-modes) |
 
 ### users_list

@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.put
 
 class ToolsTest {
     private val history = TOOL_DEFS.single { it.name == "conversations_history" }
+    private val search = TOOL_DEFS.single { it.name == "search_messages" }
 
     @Test
     fun `registry contains every public tool exactly once`() {
@@ -283,5 +285,98 @@ class ToolsTest {
         val error = assertFailsWith<IllegalArgumentException> { history.toParams(args) }
 
         assertEquals("oldest must be a Unix timestamp like 1712345678.123456", error.message)
+    }
+
+    @Test
+    fun `search forwards the requested sort order`() {
+        val args = buildJsonObject {
+            put("query", "deploy")
+            put("sort", " TS ")
+            put("sort_dir", "Asc")
+        }
+
+        val params = search.toParams(args)
+
+        assertEquals("ts", params["sort"])
+        assertEquals("asc", params["sort_dir"])
+    }
+
+    @Test
+    fun `search accepts time sorting without a direction`() {
+        val args = buildJsonObject {
+            put("query", "deploy")
+            put("sort", "ts")
+        }
+
+        val params = search.toParams(args)
+
+        assertEquals("ts", params["sort"])
+        assertEquals(null, params["sort_dir"])
+    }
+
+    @Test
+    fun `search omits the sort arguments when they are unset or blank`() {
+        val args = buildJsonObject {
+            put("query", "deploy")
+            put("sort", "  ")
+            put("sort_dir", "")
+        }
+
+        val params = search.toParams(args)
+
+        assertEquals(null, params["sort"])
+        assertEquals(null, params["sort_dir"])
+    }
+
+    @Test
+    fun `search rejects an unknown sort value`() {
+        val args = buildJsonObject {
+            put("query", "deploy")
+            put("sort", "date")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { search.toParams(args) }
+
+        assertEquals("sort must be 'score' or 'ts'", error.message)
+    }
+
+    @Test
+    fun `search rejects an unknown sort direction`() {
+        val args = buildJsonObject {
+            put("query", "deploy")
+            put("sort", "ts")
+            put("sort_dir", "up")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { search.toParams(args) }
+
+        assertEquals("sort_dir must be 'asc' or 'desc'", error.message)
+    }
+
+    @Test
+    fun `search rejects a sort direction without time sorting`() {
+        val args = buildJsonObject {
+            put("query", "deploy")
+            put("sort_dir", "desc")
+        }
+
+        val error = assertFailsWith<IllegalArgumentException> { search.toParams(args) }
+
+        assertEquals("sort_dir requires sort=ts", error.message)
+    }
+
+    @Test
+    fun `search schema lists the allowed sort values`() {
+        val sort = search.schema.properties?.get("sort") as? JsonObject
+        val sortDir = search.schema.properties?.get("sort_dir") as? JsonObject
+
+        assertEquals(
+            JsonArray(listOf(JsonPrimitive("score"), JsonPrimitive("ts"))),
+            sort?.get("enum"),
+        )
+        assertEquals(
+            JsonArray(listOf(JsonPrimitive("asc"), JsonPrimitive("desc"))),
+            sortDir?.get("enum"),
+        )
     }
 }
